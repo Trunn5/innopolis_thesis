@@ -3,6 +3,7 @@ package com.innopolis.thesis.benchmark;
 import com.innopolis.thesis.benchmark.coroutines.CoroutineModel;
 import com.innopolis.thesis.benchmark.future.FutureModel;
 import com.innopolis.thesis.benchmark.harness.ConcurrencyModel;
+import com.innopolis.thesis.benchmark.harness.LiveStatus;
 import com.innopolis.thesis.benchmark.harness.Meter;
 import com.innopolis.thesis.benchmark.harness.StubExternalService;
 import com.innopolis.thesis.benchmark.harness.Workload;
@@ -33,6 +34,9 @@ public final class Main {
         int externalDelayMs = Integer.parseInt(options.getOrDefault("external-delay-ms", "10"));
         int externalLimit = Integer.parseInt(options.getOrDefault("external-limit", "16"));
         Path csvOutput = options.containsKey("csv") ? Path.of(options.get("csv")) : null;
+        LiveStatus live = options.containsKey("status-file")
+                ? LiveStatus.toFile(Path.of(options.get("status-file")))
+                : LiveStatus.disabled();
 
         boolean virtual = isVirtual(modelName);
         int reportedPoolSize = virtual ? 0 : poolSize;
@@ -71,7 +75,7 @@ public final class Main {
                     externalCalls
             );
 
-            Meter.RunResult result = meter.measure(model, config, workload);
+            Meter.RunResult result = meter.measure(model, config, workload, live);
             System.out.println(result);
             if (csvOutput != null) {
                 System.out.println("CSV written to " + csvOutput.toAbsolutePath());

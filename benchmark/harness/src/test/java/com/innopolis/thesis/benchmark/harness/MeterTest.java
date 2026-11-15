@@ -58,7 +58,7 @@ class MeterTest {
         Meter.RunConfig config = new Meter.RunConfig(
                 "test", workers, limit, DELAY_MS, workers, DURATION, csv, Duration.ZERO);
         try (ConcurrencyModel model = new ThreadPerWorkerModel()) {
-            return new Meter(stub).measure(model, config, workload);
+            return new Meter(stub).measure(model, config, workload, null);
         }
     }
 

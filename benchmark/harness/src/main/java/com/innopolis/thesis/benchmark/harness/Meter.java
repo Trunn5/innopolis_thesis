@@ -27,14 +27,19 @@ public final class Meter {
     private final StubExternalService externalService;
     private final MetricsCollector metrics = new MetricsCollector();
     private volatile boolean sampling;
+    private volatile LiveStatus liveStatus = LiveStatus.disabled();
 
     public Meter(StubExternalService externalService) {
         this.externalService = externalService;
     }
 
-    public RunResult measure(ConcurrencyModel model, RunConfig config, Workload workload)
+    public RunResult measure(ConcurrencyModel model, RunConfig config, Workload workload, LiveStatus live)
             throws InterruptedException, IOException {
+        this.liveStatus = live == null ? LiveStatus.disabled() : live;
+        this.liveStatus.begin(model.name(), config.scenario());
         Thread sampler = startSampler();
+        RunResult result = null;
+        Exception failure = null;
         try {
             if (config.warmup().isPositive()) {
                 long warmupDeadline = System.nanoTime() + config.warmup().toNanos();
@@ -43,19 +48,40 @@ public final class Meter {
 
             metrics.reset();
             externalService.resetPeakOccupiedSlots();
+            WorkerBuffer.resetLiveCompleted();
+            liveStatus.phase("running");
             long measuredStart = System.nanoTime();
             long deadline = measuredStart + config.duration().toNanos();
             model.run(config.inFlight(), deadline, workload, metrics);
             long elapsedNanos = System.nanoTime() - measuredStart;
 
-            RunResult result = summarize(model.name(), config, elapsedNanos);
+            result = summarize(model.name(), config, elapsedNanos);
             if (config.csvOutput() != null) {
                 writeCsv(config.csvOutput(), result);
             }
-            return result;
+        } catch (InterruptedException | IOException | RuntimeException ex) {
+            failure = ex;
         } finally {
             stopSampler(sampler);
         }
+        if (failure instanceof InterruptedException interrupted) {
+            liveStatus.fail(message(failure));
+            throw interrupted;
+        }
+        if (failure instanceof IOException io) {
+            liveStatus.fail(message(failure));
+            throw io;
+        }
+        if (failure instanceof RuntimeException runtime) {
+            liveStatus.fail(message(failure));
+            throw runtime;
+        }
+        liveStatus.finish(result);
+        return result;
+    }
+
+    private static String message(Exception failure) {
+        return failure.getMessage() == null ? failure.getClass().getSimpleName() : failure.getMessage();
     }
 
     private Thread startSampler() {
@@ -71,6 +97,7 @@ public final class Meter {
             int threadCount = threads.getThreadCount();
             int occupied = externalService.occupiedSlots();
             metrics.sample(threadCount, occupied);
+            liveStatus.observe(WorkerBuffer.liveCompleted(), threadCount, occupied);
             try {
                 Thread.sleep(SAMPLE_INTERVAL_MS);
             } catch (InterruptedException ex) {

@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Бенчмарк конкурентности</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #1c1915;
+      --muted: #5c564c;
+      --line: #e4ddd2;
+      --paper: #f7f4ef;
+      --card: #fffdf9;
+      --accent: #0f6b4c;
+      --warn: #8a4b12;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font: 16px/1.45 "Iowan Old Style", Palatino, "Palatino Linotype", serif;
+      color: var(--ink);
+      background: var(--paper);
+    }
+    main { max-width: 960px; margin: 0 auto; padding: 32px 20px 64px; }
+    h1 { font-size: 28px; font-weight: 600; margin: 0 0 8px; }
+    p.lead { margin: 0 0 24px; color: var(--muted); }
+    form, section {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 16px;
+    }
+    .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+    label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+    select, input {
+      font: inherit;
+      color: var(--ink);
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 8px 10px;
+      min-width: 180px;
+    }
+    button {
+      font: inherit;
+      background: var(--accent);
+      color: white;
+      border: 0;
+      border-radius: 8px;
+      padding: 9px 16px;
+      cursor: pointer;
+    }
+    button:disabled { opacity: 0.45; cursor: default; }
+    .error { color: var(--warn); min-height: 1.2em; margin: 8px 0 0; }
+    .phase { font-variant: small-caps; letter-spacing: 0.04em; color: var(--muted); }
+    .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-top: 12px; }
+    .metric { border-top: 1px solid var(--line); padding-top: 8px; }
+    .metric b { display: block; font-size: 28px; font-variant-numeric: tabular-nums; }
+    .metric span { color: var(--muted); font-size: 13px; }
+    table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+    th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); font-size: 14px; }
+    th { color: var(--muted); font-weight: 600; }
+    h2 { font-size: 18px; margin: 0 0 12px; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Бенчмарк конкурентности</h1>
+  <p class="lead">Один прогон за раз. Пока он идёт, обновляются потоки ОС, занятые слоты и текущая скорость. Перцентили появляются после завершения.</p>
+
+  <form id="form">
+    <div class="row">
+      <label>Модель
+        <select name="model">
+          <option value="platform">Пул потоков</option>
+          <option value="virtual">Виртуальные потоки</option>
+          <option value="scala-future">Scala Future</option>
+          <option value="zio">ZIO</option>
+          <option value="kotlin">Корутины Kotlin</option>
+        </select>
+      </label>
+      <label>Сценарий
+        <select name="scenario">
+          <option value="io-pool-bound">Маленький пул, большой лимит сервиса</option>
+          <option value="io-stub-bound">Упор в лимит сервиса</option>
+          <option value="io-below">Нагрузка ниже лимитов</option>
+          <option value="cpu">Только вычисления</option>
+        </select>
+      </label>
+      <label>Секунды замера
+        <input name="durationSec" type="number" min="1" max="120" value="5">
+      </label>
+      <button id="start" type="submit">Запустить</button>
+    </div>
+    <p class="error" id="error"></p>
+  </form>
+
+  <section>
+    <div class="phase" id="phase">нет прогона</div>
+    <div class="metrics" id="metrics"></div>
+  </section>
+
+  <section>
+    <h2>Прошлые запуски</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Модель</th>
+          <th>Сценарий</th>
+          <th>req/s</th>
+          <th>p99, мс</th>
+          <th>Потоки</th>
+          <th>Слоты</th>
+          <th>Ошибки</th>
+        </tr>
+      </thead>
+      <tbody id="history"></tbody>
+    </table>
+  </section>
+</main>
+<script>
+const phaseNames = {
+  idle: "нет прогона",
+  starting: "запуск",
+  warmup: "прогрев",
+  running: "замер",
+  finished: "готово",
+  failed: "ошибка"
+};
+
+function num(value, digits) {
+  if (value === undefined || value === null || value === "") return "—";
+  const n = Number(value);
+  if (!Number.isFinite(n)) return "—";
+  return n.toLocaleString("ru-RU", { maximumFractionDigits: digits, minimumFractionDigits: digits });
+}
+
+function metric(value, digits, label) {
+  return `<div class="metric"><b>${num(value, digits)}</b><span>${label}</span></div>`;
+}
+
+function renderCurrent(data) {
+  const state = data.state || "idle";
+  document.getElementById("phase").textContent = phaseNames[state] || state;
+  const busy = state === "starting" || state === "warmup" || state === "running";
+  document.getElementById("start").disabled = busy;
+  const parts = [
+    metric(data.throughputRps, 1, "запросов/с"),
+    metric(data.occupiedSlots, 0, "занятые слоты"),
+    metric(data.platformThreads, 0, "потоки ОС"),
+    metric(data.completed, 0, "завершено"),
+    metric(data.elapsedSec, 1, "секунды фазы")
+  ];
+  if (state === "finished") {
+    parts.push(metric(data.p50Ms, 1, "p50, мс"));
+    parts.push(metric(data.p99Ms, 1, "p99, мс"));
+    parts.push(metric(data.externalWaitMs, 1, "ожидание слота, мс"));
+  }
+  document.getElementById("metrics").innerHTML = parts.join("");
+  document.getElementById("error").textContent = state === "failed" ? (data.message || "прогон завершился с ошибкой") : "";
+}
+
+function renderHistory(runs) {
+  const body = document.getElementById("history");
+  body.innerHTML = (runs || []).map(run => `<tr>
+    <td>${run.model || ""}</td>
+    <td>${run.scenario || ""}</td>
+    <td>${num(run.throughputRps, 1)}</td>
+    <td>${num(run.p99Ms, 1)}</td>
+    <td>${num(run.platformThreads, 1)}</td>
+    <td>${num(run.occupiedSlots, 0)}</td>
+    <td>${num(run.failedCount, 0)}</td>
+  </tr>`).join("");
+}
+
+async function tick() {
+  try {
+    const [current, history] = await Promise.all([
+      fetch("/api/current").then(r => r.json()),
+      fetch("/api/runs").then(r => r.json())
+    ]);
+    renderCurrent(current);
+    renderHistory(history.runs);
+  } catch (err) {
+    document.getElementById("error").textContent = "нет связи со страницей";
+  }
+}
+
+document.getElementById("form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = new FormData(event.target);
+  const body = {
+    model: form.get("model"),
+    scenario: form.get("scenario"),
+    durationSec: Number(form.get("durationSec"))
+  };
+  const response = await fetch("/api/runs", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  if (!response.ok) {
+    const payload = await response.json().catch(() => ({}));
+    document.getElementById("error").textContent = payload.error || "не удалось запустить";
+  }
+  tick();
+});
+
+tick();
+setInterval(tick, 500);
+</script>
+</body>
+</html>
