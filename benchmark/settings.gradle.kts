@@ -4,5 +4,6 @@ include(
     "harness",
     "platform",
     "virtual",
+    "scala-future",
     "runner"
 )

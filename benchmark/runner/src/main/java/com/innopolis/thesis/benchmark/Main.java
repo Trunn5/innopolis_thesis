@@ -1,5 +1,6 @@
 package com.innopolis.thesis.benchmark;
 
+import com.innopolis.thesis.benchmark.future.FutureModel;
 import com.innopolis.thesis.benchmark.harness.ConcurrencyModel;
 import com.innopolis.thesis.benchmark.harness.Meter;
 import com.innopolis.thesis.benchmark.harness.StubExternalService;
@@ -85,9 +86,10 @@ public final class Main {
         return switch (modelName.toLowerCase(Locale.ROOT)) {
             case "platform", "platform-threads" -> new PlatformModel(poolSize);
             case "virtual", "virtual-threads" -> new VirtualModel();
+            case "scala-future", "future" -> new FutureModel(poolSize);
             default -> throw new IllegalArgumentException(
                     "Unknown model: " + modelName
-                            + ". Use platform, virtual."
+                            + ". Use platform, virtual, scala-future."
             );
         };
     }

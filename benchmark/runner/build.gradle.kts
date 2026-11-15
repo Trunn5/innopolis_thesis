@@ -7,6 +7,7 @@ dependencies {
     implementation(project(":harness"))
     implementation(project(":platform"))
     implementation(project(":virtual"))
+    implementation(project(":scala-future"))
 }
 
 application {
