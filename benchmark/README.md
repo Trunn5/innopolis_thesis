@@ -35,3 +35,13 @@ export JAVA_HOME=/opt/homebrew/opt/openjdk@21   # если java не в PATH
 Явный флаг перекрывает значение сценария. У `virtual` в CSV `pool_size=0`: пула нет.
 
 `run-matrix.sh` пишет `results/matrix.csv`. Длительность одного прогона — `DURATION_SEC` (по умолчанию 5).
+
+## Контейнер
+
+Лимит ядер и памяти задаётся контейнеру, одинаковый для каждой модели:
+
+```bash
+CPUS=4 MEMORY=2g ./docker-matrix.sh
+```
+
+`--memory-swap` равен `--memory`, чтобы контейнер не уходил в swap. Внутри JVM включён `-XX:MaxRAMPercentage=75`, куча остаётся внутри лимита памяти. JDK 21 видит квоту CPU контейнера.
