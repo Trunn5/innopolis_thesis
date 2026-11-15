@@ -6,6 +6,7 @@
 | Модуль | Модель |
 |---|---|
 | `platform` | фиксированный пул обычных потоков, блокирующий вызов |
+| `virtual` | виртуальный поток на воркера, тот же блокирующий вызов |
 
 CPU-цикл один на всех: `CpuWork`. Stub один: семафор и `sleep`.
 
@@ -20,8 +21,8 @@ export JAVA_HOME=/opt/homebrew/opt/openjdk@21   # если java не в PATH
   --model platform --scenario io-pool-bound --duration-sec 5 --warmup-sec 1
 ```
 
-`--model`: `platform`.
+`--model`: `platform`, `virtual`.
 `--scenario`: `cpu`, `io-below`, `io-pool-bound`, `io-stub-bound`, `custom`.
-Явный флаг перекрывает значение сценария.
+Явный флаг перекрывает значение сценария. У `virtual` в CSV `pool_size=0`: пула нет.
 
 Тесты измерителя: `./gradlew :harness:test`.

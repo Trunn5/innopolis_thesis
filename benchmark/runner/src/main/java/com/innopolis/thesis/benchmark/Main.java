@@ -5,6 +5,7 @@ import com.innopolis.thesis.benchmark.harness.Meter;
 import com.innopolis.thesis.benchmark.harness.StubExternalService;
 import com.innopolis.thesis.benchmark.harness.Workload;
 import com.innopolis.thesis.benchmark.platform.PlatformModel;
+import com.innopolis.thesis.benchmark.virtualthreads.VirtualModel;
 
 import java.nio.file.Path;
 import java.time.Duration;
@@ -30,6 +31,9 @@ public final class Main {
         int externalLimit = Integer.parseInt(options.getOrDefault("external-limit", "16"));
         Path csvOutput = options.containsKey("csv") ? Path.of(options.get("csv")) : null;
 
+        boolean virtual = isVirtual(modelName);
+        int reportedPoolSize = virtual ? 0 : poolSize;
+
         StubExternalService externalService = new StubExternalService(
                 Duration.ofMillis(externalDelayMs).toNanos(),
                 externalLimit
@@ -40,7 +44,7 @@ public final class Main {
             Meter meter = new Meter(externalService);
             Meter.RunConfig config = new Meter.RunConfig(
                     scenario,
-                    poolSize,
+                    reportedPoolSize,
                     externalLimit,
                     externalDelayMs,
                     inFlight,
@@ -51,12 +55,12 @@ public final class Main {
 
             System.out.printf(
                     Locale.ROOT,
-                    "Running model=%s scenario=%s inFlight=%d poolSize=%d duration=%ds warmup=%ds "
+                    "Running model=%s scenario=%s inFlight=%d poolSize=%s duration=%ds warmup=%ds "
                             + "externalDelay=%dms externalLimit=%d externalCalls=%d%n",
                     model.name(),
                     scenario,
                     inFlight,
-                    poolSize,
+                    virtual ? "n/a" : Integer.toString(poolSize),
                     durationSec,
                     warmupSec,
                     externalDelayMs,
@@ -72,12 +76,18 @@ public final class Main {
         }
     }
 
+    private static boolean isVirtual(String modelName) {
+        String normalized = modelName.toLowerCase(Locale.ROOT);
+        return normalized.equals("virtual") || normalized.equals("virtual-threads");
+    }
+
     private static ConcurrencyModel createModel(String modelName, int poolSize) {
         return switch (modelName.toLowerCase(Locale.ROOT)) {
             case "platform", "platform-threads" -> new PlatformModel(poolSize);
+            case "virtual", "virtual-threads" -> new VirtualModel();
             default -> throw new IllegalArgumentException(
                     "Unknown model: " + modelName
-                            + ". Use platform."
+                            + ". Use platform, virtual."
             );
         };
     }

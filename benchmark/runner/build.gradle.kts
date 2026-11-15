@@ -6,6 +6,7 @@ plugins {
 dependencies {
     implementation(project(":harness"))
     implementation(project(":platform"))
+    implementation(project(":virtual"))
 }
 
 application {
