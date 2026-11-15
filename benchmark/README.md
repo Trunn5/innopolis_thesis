@@ -1,0 +1,27 @@
+# Бенчмарк: один измеритель, пять моделей
+
+Измеритель (`harness`) задаёт сценарий, прогрев, число воркеров, семплы потоков ОС, слоты stub и CSV.
+Модель сама выполняет запрос: как ждать внешний сервис и на каком пуле это происходит.
+
+| Модуль | Модель |
+|---|---|
+| `platform` | фиксированный пул обычных потоков, блокирующий вызов |
+
+CPU-цикл один на всех: `CpuWork`. Stub один: семафор и `sleep`.
+
+## Запуск
+
+Нужен JDK 21.
+
+```bash
+export JAVA_HOME=/opt/homebrew/opt/openjdk@21   # если java не в PATH
+./gradlew :runner:installDist
+./runner/build/install/benchmark/bin/benchmark \
+  --model platform --scenario io-pool-bound --duration-sec 5 --warmup-sec 1
+```
+
+`--model`: `platform`.
+`--scenario`: `cpu`, `io-below`, `io-pool-bound`, `io-stub-bound`, `custom`.
+Явный флаг перекрывает значение сценария.
+
+Тесты измерителя: `./gradlew :harness:test`.

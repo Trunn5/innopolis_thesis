@@ -1,0 +1,150 @@
+package com.innopolis.thesis.benchmark;
+
+import com.innopolis.thesis.benchmark.harness.ConcurrencyModel;
+import com.innopolis.thesis.benchmark.harness.Meter;
+import com.innopolis.thesis.benchmark.harness.StubExternalService;
+import com.innopolis.thesis.benchmark.harness.Workload;
+import com.innopolis.thesis.benchmark.platform.PlatformModel;
+
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+
+public final class Main {
+
+    public static void main(String[] args) throws Exception {
+        Map<String, String> options = parseArgs(args);
+        applyScenarioDefaults(options);
+
+        String scenario = options.getOrDefault("scenario", "custom");
+        String modelName = options.getOrDefault("model", "platform");
+        int inFlight = Integer.parseInt(options.getOrDefault("in-flight", "32"));
+        int poolSize = Integer.parseInt(options.getOrDefault("pool-size", String.valueOf(inFlight)));
+        int durationSec = Integer.parseInt(options.getOrDefault("duration-sec", "5"));
+        int warmupSec = Integer.parseInt(options.getOrDefault("warmup-sec", "2"));
+        int computeIterations = Integer.parseInt(options.getOrDefault("compute-iterations", "1000"));
+        int externalCalls = Integer.parseInt(options.getOrDefault("external-calls", "1"));
+        int externalDelayMs = Integer.parseInt(options.getOrDefault("external-delay-ms", "10"));
+        int externalLimit = Integer.parseInt(options.getOrDefault("external-limit", "16"));
+        Path csvOutput = options.containsKey("csv") ? Path.of(options.get("csv")) : null;
+
+        StubExternalService externalService = new StubExternalService(
+                Duration.ofMillis(externalDelayMs).toNanos(),
+                externalLimit
+        );
+        Workload workload = new Workload(computeIterations, externalCalls, externalService);
+
+        try (ConcurrencyModel model = createModel(modelName, poolSize)) {
+            Meter meter = new Meter(externalService);
+            Meter.RunConfig config = new Meter.RunConfig(
+                    scenario,
+                    poolSize,
+                    externalLimit,
+                    externalDelayMs,
+                    inFlight,
+                    Duration.ofSeconds(durationSec),
+                    csvOutput,
+                    Duration.ofSeconds(warmupSec)
+            );
+
+            System.out.printf(
+                    Locale.ROOT,
+                    "Running model=%s scenario=%s inFlight=%d poolSize=%d duration=%ds warmup=%ds "
+                            + "externalDelay=%dms externalLimit=%d externalCalls=%d%n",
+                    model.name(),
+                    scenario,
+                    inFlight,
+                    poolSize,
+                    durationSec,
+                    warmupSec,
+                    externalDelayMs,
+                    externalLimit,
+                    externalCalls
+            );
+
+            Meter.RunResult result = meter.measure(model, config, workload);
+            System.out.println(result);
+            if (csvOutput != null) {
+                System.out.println("CSV written to " + csvOutput.toAbsolutePath());
+            }
+        }
+    }
+
+    private static ConcurrencyModel createModel(String modelName, int poolSize) {
+        return switch (modelName.toLowerCase(Locale.ROOT)) {
+            case "platform", "platform-threads" -> new PlatformModel(poolSize);
+            default -> throw new IllegalArgumentException(
+                    "Unknown model: " + modelName
+                            + ". Use platform."
+            );
+        };
+    }
+
+    private static void applyScenarioDefaults(Map<String, String> options) {
+        String scenario = options.getOrDefault("scenario", "custom").toLowerCase(Locale.ROOT);
+        options.put("scenario", scenario);
+        int cpus = Math.max(1, Runtime.getRuntime().availableProcessors());
+        switch (scenario) {
+            case "custom" -> {
+            }
+            case "cpu" -> {
+                putDefault(options, "compute-iterations", "1000000");
+                putDefault(options, "external-calls", "0");
+                putDefault(options, "external-delay-ms", "0");
+                putDefault(options, "external-limit", "1");
+                putDefault(options, "in-flight", Integer.toString(cpus));
+                putDefault(options, "pool-size", Integer.toString(cpus));
+            }
+            case "io-below" -> {
+                putDefault(options, "compute-iterations", "1000");
+                putDefault(options, "external-calls", "1");
+                putDefault(options, "external-delay-ms", "20");
+                putDefault(options, "external-limit", "64");
+                putDefault(options, "in-flight", "8");
+                putDefault(options, "pool-size", "16");
+            }
+            case "io-pool-bound" -> {
+                putDefault(options, "compute-iterations", "100");
+                putDefault(options, "external-calls", "1");
+                putDefault(options, "external-delay-ms", "50");
+                putDefault(options, "external-limit", "128");
+                putDefault(options, "in-flight", "64");
+                putDefault(options, "pool-size", "4");
+            }
+            case "io-stub-bound" -> {
+                putDefault(options, "compute-iterations", "100");
+                putDefault(options, "external-calls", "1");
+                putDefault(options, "external-delay-ms", "50");
+                putDefault(options, "external-limit", "8");
+                putDefault(options, "in-flight", "64");
+                putDefault(options, "pool-size", "64");
+            }
+            default -> throw new IllegalArgumentException(
+                    "Unknown scenario: " + scenario + ". Use custom, cpu, io-below, io-pool-bound, io-stub-bound."
+            );
+        }
+    }
+
+    private static void putDefault(Map<String, String> options, String key, String value) {
+        options.putIfAbsent(key, value);
+    }
+
+    private static Map<String, String> parseArgs(String[] args) {
+        Map<String, String> options = new HashMap<>();
+        for (int i = 0; i < args.length; i++) {
+            String arg = args[i];
+            if (!arg.startsWith("--")) {
+                throw new IllegalArgumentException("Unexpected argument: " + arg);
+            }
+            String key = arg.substring(2);
+            if (i + 1 >= args.length || args[i + 1].startsWith("--")) {
+                options.put(key, "true");
+            } else {
+                options.put(key, args[++i]);
+            }
+        }
+        return options;
+    }
+}
