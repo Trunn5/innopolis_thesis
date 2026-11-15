@@ -9,6 +9,7 @@ dependencies {
     implementation(project(":virtual"))
     implementation(project(":scala-future"))
     implementation(project(":zio"))
+    implementation(project(":kotlin-coroutines"))
 }
 
 application {

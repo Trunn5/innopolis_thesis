@@ -6,5 +6,6 @@ include(
     "virtual",
     "scala-future",
     "zio",
+    "kotlin-coroutines",
     "runner"
 )

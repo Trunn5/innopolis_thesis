@@ -1,5 +1,6 @@
 package com.innopolis.thesis.benchmark;
 
+import com.innopolis.thesis.benchmark.coroutines.CoroutineModel;
 import com.innopolis.thesis.benchmark.future.FutureModel;
 import com.innopolis.thesis.benchmark.harness.ConcurrencyModel;
 import com.innopolis.thesis.benchmark.harness.Meter;
@@ -89,9 +90,10 @@ public final class Main {
             case "virtual", "virtual-threads" -> new VirtualModel();
             case "scala-future", "future" -> new FutureModel(poolSize);
             case "zio" -> new ZioModel(poolSize);
+            case "kotlin", "kotlin-coroutines" -> new CoroutineModel(poolSize);
             default -> throw new IllegalArgumentException(
                     "Unknown model: " + modelName
-                            + ". Use platform, virtual, scala-future, zio."
+                            + ". Use platform, virtual, scala-future, zio, kotlin."
             );
         };
     }
