@@ -8,6 +8,7 @@
 | `platform` | фиксированный пул обычных потоков, блокирующий вызов |
 | `virtual` | виртуальный поток на воркера, тот же блокирующий вызов |
 | `scala-future` | `Future` на фиксированном пуле; `call()` блокирует поток пула |
+| `zio` | файберы на фиксированном пуле; `ZIO.attempt`, без отдельного blocking-пула |
 
 CPU-цикл один на всех: `CpuWork`. Stub один: семафор и `sleep`.
 
@@ -22,7 +23,7 @@ export JAVA_HOME=/opt/homebrew/opt/openjdk@21   # если java не в PATH
   --model platform --scenario io-pool-bound --duration-sec 5 --warmup-sec 1
 ```
 
-`--model`: `platform`, `virtual`, `scala-future`.
+`--model`: `platform`, `virtual`, `scala-future`, `zio`.
 `--scenario`: `cpu`, `io-below`, `io-pool-bound`, `io-stub-bound`, `custom`.
 Явный флаг перекрывает значение сценария. У `virtual` в CSV `pool_size=0`: пула нет.
 

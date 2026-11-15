@@ -5,5 +5,6 @@ include(
     "platform",
     "virtual",
     "scala-future",
+    "zio",
     "runner"
 )

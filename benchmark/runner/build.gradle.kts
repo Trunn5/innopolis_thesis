@@ -8,6 +8,7 @@ dependencies {
     implementation(project(":platform"))
     implementation(project(":virtual"))
     implementation(project(":scala-future"))
+    implementation(project(":zio"))
 }
 
 application {

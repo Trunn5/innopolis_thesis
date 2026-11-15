@@ -7,6 +7,7 @@ import com.innopolis.thesis.benchmark.harness.StubExternalService;
 import com.innopolis.thesis.benchmark.harness.Workload;
 import com.innopolis.thesis.benchmark.platform.PlatformModel;
 import com.innopolis.thesis.benchmark.virtualthreads.VirtualModel;
+import com.innopolis.thesis.benchmark.zio.ZioModel;
 
 import java.nio.file.Path;
 import java.time.Duration;
@@ -87,9 +88,10 @@ public final class Main {
             case "platform", "platform-threads" -> new PlatformModel(poolSize);
             case "virtual", "virtual-threads" -> new VirtualModel();
             case "scala-future", "future" -> new FutureModel(poolSize);
+            case "zio" -> new ZioModel(poolSize);
             default -> throw new IllegalArgumentException(
                     "Unknown model: " + modelName
-                            + ". Use platform, virtual, scala-future."
+                            + ". Use platform, virtual, scala-future, zio."
             );
         };
     }
