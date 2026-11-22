@@ -1,23 +1,90 @@
-// Thesis progress talk
+// Thesis progress talk — slides with diagrams
 // Build: typst compile talk/slides.typ talk/build/slides.pdf
 
 #import "@preview/polylux:0.4.0": *
+#import "@preview/cetz:0.3.4": canvas, draw
 
-#set page(paper: "presentation-16-9")
-#set text(size: 22pt, font: "Helvetica Neue")
+#set page(
+  paper: "presentation-16-9",
+  footer: context {
+    let n = counter(page).get().first()
+    if n > 1 {
+      align(right)[#text(size: 13pt, fill: rgb("#6b6b6b"))[#n]]
+    }
+  },
+)
+#set text(size: 21pt, font: "Helvetica Neue")
 #set par(justify: false, leading: 0.65em)
 
 #let accent = rgb("#1f4e79")
 #let muted = rgb("#6b6b6b")
+#let soft = rgb("#eef3f8")
+#let ink = rgb("#1a1a1a")
+#let warn = rgb("#b03a2e")
+#let warn-soft = rgb("#fdecea")
+#let ok = rgb("#2e7d32")
+#let ok-soft = rgb("#e8f5e9")
+#let amber = rgb("#f0b429")
+#let grey-bar = rgb("#d9d9d9")
 
 #show heading.where(level: 2): it => block(
-  below: 0.9em,
-  text(size: 32pt, weight: "semibold", fill: accent, it.body),
+  below: 0.7em,
+  text(size: 31pt, weight: "semibold", fill: accent, it.body),
 )
 
-#let small(body) = text(size: 17pt, fill: muted, body)
+#let small(body) = text(size: 16pt, fill: muted, body)
 
-// ---------------------------------------------------------------- title
+// cetz helpers (flow diagrams only)
+
+#let node(pos, body, name: none, fill: soft, stroke: accent, size: 12pt) = draw.content(
+  pos,
+  text(size: size, body),
+  frame: "rect",
+  padding: 5pt,
+  fill: fill,
+  stroke: stroke + 1pt,
+  name: name,
+)
+
+#let edge(a, b, color: accent, dash: none, thickness: 1pt) = draw.line(
+  a,
+  b,
+  mark: (end: ">"),
+  stroke: (paint: color, thickness: thickness, dash: dash),
+)
+
+#let note(pos, body, size: 10pt, color: muted) = draw.content(
+  pos,
+  text(size: size, fill: color, body),
+)
+
+#let frame-box(pos, size, name: none) = draw.rect(
+  pos,
+  size,
+  fill: none,
+  stroke: (paint: muted, thickness: 0.9pt, dash: "dashed"),
+  name: name,
+)
+
+// native helpers (chips, bars, grids)
+
+#let chip(body, fill: soft, stroke: accent, size: 15pt) = box(
+  stroke: stroke + 0.8pt,
+  fill: fill,
+  inset: (x: 7pt, y: 4pt),
+  radius: 2pt,
+  text(size: size, body),
+)
+
+#let bar-label(text-body) = text(size: 10pt, fill: muted, text-body)
+
+#let bar(height, color, label) = align(bottom + center, stack(
+  spacing: 3pt,
+  bar-label(label),
+  rect(width: 30pt, height: height, fill: color),
+))
+
+// ---------------------------------------------------------------- 1 title
 
 #slide[
   #set align(horizon)
@@ -31,282 +98,422 @@
   #small[Thesis progress talk · November 2026]
 ]
 
-// ---------------------------------------------------------------- problem
+// ---------------------------------------------------------------- 2 problem
 
 #slide[
   == The problem
 
-  A JVM backend limits parallel work in several places at once:
-
-  - the thread pool that runs requests;
-  - the concurrency cap of an external dependency;
-  - memory and CPU of the runtime.
-
-  Which of these runs out first depends on the *concurrency model*.
+  #canvas({
+    node((0, 2), [request], name: "r", size: 13pt)
+    node((9, 4.6), [thread pool], name: "pool", fill: warn-soft, stroke: warn, size: 13pt)
+    node((9, 2), [dependency cap], name: "cap", size: 13pt)
+    node((9, -0.6), [memory, CPU], name: "mem", size: 13pt)
+    edge("r.east", "pool.west", color: warn, thickness: 1.8pt)
+    edge("r.east", "cap.west")
+    edge("r.east", "mem.west")
+    note((13.6, 5.4), [runs out first?], size: 12pt, color: warn)
+  })
 
   #v(0.5em)
-  Design question: where must the bound on parallel work be placed,
-  and what happens to a request that is cancelled?
+  The same request meets several limits. The concurrency model decides
+  *which one breaks first* — and where the bound must be placed.
 ]
 
-// ---------------------------------------------------------------- gap
+// ---------------------------------------------------------------- 3 gap
 
 #slide[
   == Why this is hard to compare today
 
-  - Public benchmarks usually report throughput for *one* scenario.
-  - Scheduling substrate (platform vs virtual threads) and abstraction
-    (`Future`, ZIO, coroutines) are often confounded.
-  - Overload behaviour and cancellation are rarely measured.
+  #canvas({
+    edge((0, 0), (12, 0))
+    edge((0, 0), (0, 5.6))
+    note((4.8, -0.9), [abstraction: blocking → fibers], size: 11pt)
+    note((0.1, 5.8), [substrate: platform → virtual], size: 11pt)
+    node((2.4, 1.6), [platform, blocking], size: 12pt)
+    node((8.8, 1.6), [platform, fibers], size: 12pt)
+    node((2.4, 4.2), [virtual, blocking], size: 12pt)
+    node((8.8, 4.2), [virtual, fibers], size: 12pt)
+  })
 
-  #v(0.7em)
-  Gap: a comparison on *one fixed workload* along a *property list*,
-  not a ranking of the fastest library.
+  #v(0.2em)
+  Benchmarks usually compare points from *different cells* — substrate and
+  abstraction are confounded.
 ]
 
-// ---------------------------------------------------------------- RQ
+// ---------------------------------------------------------------- 4 RQ
 
 #slide[
   == Research question
 
-  *RQ0.* How does the choice of concurrency model on the JVM change the
-  limits of a backend service, and where in the architecture must a bound
-  on parallel work be set?
+  #block(stroke: accent + 0.8pt, fill: soft, inset: 8pt, radius: 2pt, width: 100%)[
+    #text(size: 18pt)[
+      *RQ0.* How does the choice of concurrency model change the limits of a
+      JVM backend, and where in the architecture must the bound go?
+    ]
+  ]
 
-  #v(0.5em)
-  #small[Supporting questions]
-
-  - *RQ1* I/O-bound work: pool or dependency cap — which saturates first?
-  - *RQ2* CPU-only work: do models converge, what overhead remains?
-  - *RQ3* in-flight above the cap: what happens to tail latency?
-  - *RQ4* cancellation: is the dependency slot released?
-  - *RQ5* does a simple queueing bound predict the bottleneck?
+  #v(1em)
+  #grid(
+    columns: (1fr,) * 5,
+    column-gutter: 8pt,
+    for t in (
+      [*RQ1* saturation],
+      [*RQ2* CPU overhead],
+      [*RQ3* tail latency],
+      [*RQ4* cancellation],
+      [*RQ5* prediction],
+    ) {
+      box(stroke: accent + 0.8pt, inset: 7pt, radius: 2pt, align(center, text(size: 14pt, t)))
+    },
+  )
 ]
 
-// ---------------------------------------------------------------- models
+// ---------------------------------------------------------------- 5 models
 
 #slide[
   == Five models, one workload
 
   #table(
-    columns: (auto, 1fr),
-    inset: 7pt,
+    columns: (auto, 1fr, auto),
+    inset: 8pt,
     stroke: (bottom: 0.5pt + muted),
-    [*Model*], [*How the request waits*],
-    [Platform threads], [fixed pool, blocking call],
-    [Virtual threads], [thread per request, same blocking call],
-    [Scala `Future`], [`ExecutionContext` pool, blocking call],
-    [ZIO fibers], [fibers on a fixed worker pool],
-    [Kotlin coroutines], [dispatcher over a thread pool],
+    [*Model*], [*Scheduling*], [*Wait*],
+    [platform threads], [fixed pool of OS threads], [blocking],
+    [virtual threads], [one virtual thread per request], [blocking],
+    [scala `Future`], [`ExecutionContext` over a pool], [blocking],
+    [ZIO fibers], [fibers on a fixed pool], [blocking],
+    [kotlin coroutines], [dispatcher over a pool], [blocking],
   )
 
   #v(0.6em)
   Same request logic everywhere; only scheduling and waiting differ.
 ]
 
-// ---------------------------------------------------------------- request
+// ---------------------------------------------------------------- 6 request
 
 #slide[
   == One request, identical for all models
 
-  #text(size: 26pt)[
-    CPU loop → `k` parallel calls to a stub service → timeout ⇒ cancel
-  ]
+  #canvas({
+    node((0, 0), [CPU loop], name: "cpu", size: 13pt)
+    node((7, 1.9), [call 1], name: "c1", size: 12pt)
+    node((7, 0), [call 2], name: "c2", size: 12pt)
+    node((7, -1.9), [call k], name: "ck", size: 12pt)
+    node((13, 0), [response], name: "resp", size: 13pt)
+    edge("cpu.east", "c1.west")
+    edge("cpu.east", "c2.west")
+    edge("cpu.east", "ck.west")
+    edge("c1.east", "resp.west")
+    edge("c2.east", "resp.west")
+    edge("ck.east", "resp.west")
+    edge((-1.5, 4.2), (14.5, 4.2), color: warn, dash: "dashed")
+    note((5.4, 4.8), [timeout → cancel], size: 12pt, color: warn)
+  })
 
-  #v(0.8em)
-  Equivalence checklist:
-
-  - the same CPU loop and the same stub instance for every model;
-  - fan-out is really parallel: 4 calls of 20 ms take ≈ 20 ms, not 80 ms;
-  - the pool size is one parameter; virtual threads have no pool;
-  - cancellation is idiomatic per model and recorded in the results.
+  #v(0.2em)
+  Same CPU loop and the same stub for every model. Fan-out is really
+  parallel: 4 calls of 20 ms take ≈ 20 ms, not 80 ms.
 ]
 
-// ---------------------------------------------------------------- properties
+// ---------------------------------------------------------------- 7 properties
 
 #slide[
   == What we compare: the property list
 
-  - *Resources and limits* — first exhausted resource, OS thread count,
-    overhead at equal load, sustainable in-flight.
-  - *Behaviour under load* — throughput, p95/p99, overload.
-  - *Cancellation* — slot released? sibling calls stopped?
-  - *Waiting* — blocking wait vs explicit non-blocking wait.
-  - *Engineering* — error behaviour, where limits are configured,
-    effort to implement the same logic.
-
-  #v(0.6em)
-  #small[First three groups are measured; the rest are discussed
-    against the literature.]
+  #{
+    let rows = (
+      [*Resources and limits* — first bottleneck, OS threads, overhead],
+      [*Behaviour under load* — throughput, p95/p99, overload],
+      [*Cancellation* — is the dependency slot released?],
+      [*Waiting* — blocking vs non-blocking],
+      [*Engineering* — errors, where limits are configured, effort],
+    )
+    table(
+      columns: (1fr, auto),
+      stroke: none,
+      inset: (y: 6pt, x: 4pt),
+      ..for (i, t) in rows.enumerate() {
+        let measured = i < 3
+        (
+          align(left, chip(t, fill: if measured { soft } else { rgb("#f5f5f5") }, stroke: if measured { accent } else { muted }, size: 15pt)),
+          align(right + horizon, text(size: 13pt, fill: if measured { ok } else { muted }, if measured { [measured] } else { [discussed] })),
+        )
+      }.flatten(),
+    )
+  }
 ]
 
-// ---------------------------------------------------------------- design
+// ---------------------------------------------------------------- 8 design
 
 #slide[
   == Benchmark architecture
 
-  ```
-  runner (CLI)
-    │  parameters: model, workers, duration, D, N
-    ├── Workload ── one request: CPU loop + calls to stub
-    └── model.run(workers, deadline) → latencies
-                                        │
-                          throughput, p50, p99 → stdout / CSV
-  ```
-
-  - *Harness* owns the conditions: stub, warm-up, measurement window,
-    metric collection.
-  - *Model* owns only mechanics: what runs the request loops, how calls
-    are parallelised, how cancellation is done.
+  #canvas({
+    node((6, 9), [runner · CLI], name: "run", size: 12pt)
+    frame-box((0, 0), (10, 6.5), name: "h")
+    note((0.3, 6.0), [harness], size: 10pt)
+    node((0.9, 4.2), [stub · delay D, cap N], name: "stub", size: 11pt)
+    node((0.9, 2.1), [warm-up · window · metrics], name: "met", size: 11pt)
+    frame-box((12.5, 0), (7, 6.5), name: "m")
+    note((12.8, 6.0), [model], size: 10pt)
+    node((13.4, 4.2), [worker loops], name: "wl", size: 11pt)
+    node((13.4, 2.1), [fan-out, cancel], name: "fo", size: 11pt)
+    edge("run.south", "h.north")
+    edge("run.south", "m.north")
+    edge("m.west", "h.east")
+    note((1.8, -0.9), [owns the conditions], size: 11pt)
+    note((12.6, -0.9), [owns the mechanics], size: 11pt)
+  })
 ]
 
-// ---------------------------------------------------------------- stub
+// ---------------------------------------------------------------- 9 stub
 
 #slide[
   == Stub external service
 
-  - Fixed delay `D` per call.
-  - At most `N` concurrent calls; the queue is fair, otherwise a thread
-    that just released a slot grabs it back and the wait time is skewed.
-  - Counters: occupied slots, peak, wait time for a slot.
-  - In-process, not HTTP; load is closed-loop.
+  #grid(
+    columns: (auto, auto, auto),
+    column-gutter: 16pt,
+    align: horizon,
+    grid(
+      columns: (auto,) * 3,
+      column-gutter: 5pt,
+      for _ in range(3) { box(stroke: muted, inset: 5pt, text(size: 12pt, fill: muted)[queue]) },
+    ),
+    text(size: 26pt, fill: accent)[→],
+    box(stroke: accent + 1pt, inset: 10pt, radius: 2pt, [
+      #text(size: 12pt, fill: muted)[stub]
+      #v(4pt)
+      #grid(
+        columns: (auto,) * 4,
+        column-gutter: 6pt,
+        for _ in range(4) { rect(width: 16pt, height: 16pt, fill: accent) },
+      )
+    ]),
+  )
 
-  #v(0.6em)
-  #small[This is what makes “dependency saturation” measurable at all.]
+  #v(1em)
+  #small[4 of N slots busy · fixed delay D · fair queue]
 ]
 
-// ---------------------------------------------------------------- metrics
+// ---------------------------------------------------------------- 10 metrics
 
 #slide[
   == Metrics
 
-  #table(
-    columns: (auto, 1fr),
-    inset: 7pt,
-    stroke: (bottom: 0.5pt + muted),
-    [*Metric*], [*Why*],
-    [throughput], [how much the service sustains],
-    [p50 / p95 / p99], [typical and tail latency — RQ3],
-    [OS thread count], [what the pool actually costs],
-    [occupied slots, peak], [is the dependency the bottleneck],
-    [slot wait time], [how long requests queue on the dependency],
-    [`timed_out`], [cancellation — RQ4],
+  #block(width: 100%)[
+    #stack(
+      dir: ltr,
+      spacing: 0pt,
+      rect(width: 12%, height: 14pt, fill: grey-bar),
+      rect(width: 18%, height: 14pt, fill: accent),
+      rect(width: 18%, height: 14pt, fill: amber),
+      rect(width: 32%, height: 14pt, fill: ok),
+    )
+    #v(3pt)
+    #line(length: 100%, stroke: 0.8pt + muted)
+    #v(3pt)
+    #grid(
+      columns: (1fr,),
+      align(left, text(size: 10pt, fill: muted)[submitted → completed · latency of one request]),
+    )
+  ]
+
+  #v(0.4em)
+  #grid(
+    columns: (1fr,) * 4,
+    column-gutter: 10pt,
+    [#box(width: 12pt, height: 12pt, fill: grey-bar) #text(size: 12pt)[queue — not counted]],
+    [#box(width: 12pt, height: 12pt, fill: accent) #text(size: 12pt)[CPU]],
+    [#box(width: 12pt, height: 12pt, fill: amber) #text(size: 12pt)[slot wait]],
+    [#box(width: 12pt, height: 12pt, fill: ok) #text(size: 12pt)[delay D]],
   )
 
-  #v(0.5em)
-  #small[Warm-up first, then a fixed measurement window.]
+  #v(0.6em)
+  From these intervals: throughput, p50, p95, p99, OS threads,
+  occupied slots, `timed_out`.
 ]
 
-// ---------------------------------------------------------------- status
+// ---------------------------------------------------------------- 11 status
 
 #slide[
   == Current status: v0 prototype
 
-  - Java 21, Gradle, one module, four classes.
-  - Models implemented: *platform* and *virtual*.
-  - The shared request contract is already in place.
+  #canvas({
+    node((0, 3.5), [benchmark/], name: "root", size: 12pt)
+    node((7, 6), [Main · CLI], name: "main", size: 11pt)
+    node((7, 3.5), [ConcurrencyModel], name: "cm", size: 11pt)
+    node((7, 1), [Workload], name: "wl", size: 11pt)
+    node((14, 2.5), [ExecutorModel], name: "em", size: 11pt)
+    node((14, 0.2), [platform · virtual], name: "models", size: 11pt)
+    edge("root.east", "main.west")
+    edge("root.east", "cm.west")
+    edge("root.east", "wl.west")
+    edge("cm.east", "em.west")
+    edge("em.east", "models.west")
+  })
 
-  #v(0.6em)
-  ```
-  ./gradlew run --args="--model virtual --workers 64"
-  ```
-
-  #v(0.6em)
-  #small[Design document and staged plan live next to the code:
-    `benchmark/docs/DESIGN.md`, `benchmark/docs/TASKS.md`.]
+  #v(0.4em)
+  Java 21, Gradle, about 150 lines of code.
 ]
 
-// ---------------------------------------------------------------- smoke
+// ---------------------------------------------------------------- 12 smoke
 
 #slide[
   == First smoke run (preliminary)
 
-  #table(
-    columns: (auto, auto, auto, auto),
-    inset: 7pt,
-    stroke: (bottom: 0.5pt + muted),
-    [*Model*], [*Throughput*], [*p50*], [*p99*],
-    [platform, pool 8], [≈ 340 req/s], [24 ms], [25 ms],
-    [virtual], [≈ 1 380 req/s], [48 ms], [50 ms],
+  #grid(
+    columns: (1fr, 1fr),
+    column-gutter: 30pt,
+    [
+      #text(size: 11pt, fill: muted)[throughput, req/s]
+      #v(2pt)
+      #block(height: 3.8cm, grid(
+        columns: (1fr, 1fr),
+        align(bottom + center)[#stack(spacing: 3pt, bar-label[342], align(center)[#rect(width: 30pt, height: 0.9cm, fill: accent)])],
+        align(bottom + center)[#stack(spacing: 6pt, bar-label[1 380], align(center)[#rect(width: 30pt, height: 2.5cm, fill: accent)])],
+      ))
+      #v(2pt)
+      #line(length: 100%, stroke: 0.8pt + muted)
+      #grid(columns: (1fr, 1fr), align(center, text(size: 10pt, fill: muted)[platform]), align(center, text(size: 10pt, fill: muted)[virtual]))
+    ],
+    [
+      #text(size: 11pt, fill: muted)[p99, ms]
+      #v(2pt)
+      #block(height: 3.8cm, grid(
+        columns: (1fr, 1fr),
+        align(bottom + center)[#stack(spacing: 3pt, bar-label[25], align(center)[#rect(width: 30pt, height: 1.4cm, fill: amber)])],
+        align(bottom + center)[#stack(spacing: 6pt, bar-label[50], align(center)[#rect(width: 30pt, height: 2.4cm, fill: amber)])],
+      ))
+      #v(2pt)
+      #line(length: 100%, stroke: 0.8pt + muted)
+      #grid(columns: (1fr, 1fr), align(center, text(size: 10pt, fill: muted)[platform]), align(center, text(size: 10pt, fill: muted)[virtual]))
+    ],
   )
 
-  64 workers · delay 20 ms · cap 32 · 1 second.
-
-  #v(0.6em)
-  *Not a conclusion yet:*
-
-  - one-second run, no warm-up;
-  - waiting in the executor queue is not counted in latency, so p99 is
-    understated — exactly the metric RQ3 relies on.
+  #v(0.4em)
+  #small[64 workers · delay 20 ms · cap 32 · 1 s · *not a conclusion*:
+    no warm-up, and queueing time is not counted, so p99 is understated.]
 ]
 
-// ---------------------------------------------------------------- gaps
+// ---------------------------------------------------------------- 13 gaps
 
 #slide[
   == Not implemented yet
 
-  - Fan-out: the request makes one sequential call, not `k` parallel ones.
-  - Timeout and cancellation, `timed_out` accounting.
-  - Slot counters in the stub.
-  - Scenarios and CSV output.
-  - Three of five models.
-
-  #v(0.6em)
-  Two measurement defects are documented and scheduled first:
-  queueing time missing from latency, and a shared `volatile` sink that
-  distorts the CPU-only scenario.
+  #grid(
+    columns: (1fr, 1fr),
+    column-gutter: 30pt,
+    align(left + top)[
+      #text(size: 14pt, fill: ok, weight: "semibold")[works]
+      #v(6pt)
+      #stack(
+        spacing: 10pt,
+        ..([two models], [latency and throughput], [CLI contract]).map(t => align(left, chip(t, fill: ok-soft, stroke: ok, size: 14pt))),
+      )
+    ],
+    align(left + top)[
+      #text(size: 14pt, fill: warn, weight: "semibold")[missing]
+      #v(6pt)
+      #stack(
+        spacing: 10pt,
+        ..(
+          [fan-out — one call, not k],
+          [timeout and cancellation],
+          [slot counters],
+          [scenarios and CSV],
+          [`Future`, ZIO, coroutines],
+        ).map(t => align(left, chip(t, fill: warn-soft, stroke: warn, size: 14pt))),
+      )
+    ],
+  )
 ]
 
-// ---------------------------------------------------------------- roadmap
+// ---------------------------------------------------------------- 14 roadmap
 
 #slide[
   == Plans for the rest of the year
 
-  #table(
-    columns: (auto, 1fr),
-    inset: 7pt,
-    stroke: (bottom: 0.5pt + muted),
-    [*When*], [*What*],
-    [November], [trustworthy meter: warm-up, real elapsed time; stub with
-      slots and counters; scenarios and CSV],
-    [December], [OS-thread sampler; parallel fan-out; timeout and
-      cancellation; draft of Chapter 3],
-    [January], [Scala `Future` and ZIO models; multi-module build],
-    [February], [Kotlin coroutines; full 5-model matrix; non-blocking
-      variant],
-    [March–April], [queueing prediction for RQ5; repeats and plots],
-    [May], [reproducibility package and appendix],
-  )
+  #canvas({
+    edge((-0.5, 0), (24.5, 0))
+    for (i, m) in ([Nov], [Dec], [Jan], [Feb], [Mar–Apr], [May]).enumerate() {
+      let x = i * 4.6
+      draw.line((x, -0.2), (x, 0.2), stroke: (paint: ink, thickness: 1pt))
+      note((x - 0.5, -1.1), m, size: 10pt, color: ink)
+    }
+    for (i, t) in (
+      [meter, stub, CSV],
+      [fan-out, cancel],
+      [Future, ZIO],
+      [Kotlin, matrix],
+      [RQ5, repeats],
+      [repro package],
+    ).enumerate() {
+      let x = i * 4.6
+      node((x, 1.5), t, size: 10pt)
+      draw.line((x, 0.2), (x, 0.7), stroke: (paint: muted, thickness: 0.7pt, dash: "dashed"))
+    }
+  })
 ]
 
-// ---------------------------------------------------------------- outcome
+// ---------------------------------------------------------------- 15 outcome
 
 #slide[
   == Expected outcome
 
-  - A property table: model × property, each row marked *measured*,
-    *literature* or *out of scope*.
-  - Architecture recommendations: where to bound parallelism, what to
-    expect under overload, what cancellation costs.
-  - A reproducible benchmark as the artifact behind Chapters 3–5.
+  #text(size: 15pt)[
+    #table(
+      columns: (auto,) + (1fr,) * 4,
+      inset: 5pt,
+      stroke: 0.5pt + rgb("#c9c9c9"),
+      align: center + horizon,
+      [], [throughput], [tail latency], [cancellation], [overhead],
+      [platform], table.cell(fill: accent)[], table.cell(fill: accent)[],
+      table.cell(fill: grey-bar)[], table.cell(fill: rgb("#f5f5f5"))[],
+      [virtual], table.cell(fill: accent)[], table.cell(fill: accent)[],
+      table.cell(fill: grey-bar)[], table.cell(fill: rgb("#f5f5f5"))[],
+      [future], table.cell(fill: accent)[], table.cell(fill: accent)[],
+      table.cell(fill: grey-bar)[], table.cell(fill: rgb("#f5f5f5"))[],
+      [ZIO], table.cell(fill: accent)[], table.cell(fill: accent)[],
+      table.cell(fill: grey-bar)[], table.cell(fill: rgb("#f5f5f5"))[],
+      [coroutines], table.cell(fill: accent)[], table.cell(fill: accent)[],
+      table.cell(fill: grey-bar)[], table.cell(fill: rgb("#f5f5f5"))[],
+    )
+  ]
+
+  #v(0.4em)
+  #text(size: 11pt)[
+    #box(width: 11pt, height: 11pt, fill: accent) measured #h(1.2em)
+    #box(width: 11pt, height: 11pt, fill: grey-bar) literature #h(1.2em)
+    #box(width: 11pt, height: 11pt, fill: rgb("#f5f5f5"), stroke: 0.4pt + rgb("#c9c9c9")) out of scope
+  ]
+
+  #v(0.3em)
+  #text(size: 15pt, fill: muted)[Plus a reproducible benchmark behind Chapters 3–5.]
 ]
 
-// ---------------------------------------------------------------- threats
+// ---------------------------------------------------------------- 16 threats
 
 #slide[
   == Threats to validity
 
-  - Closed-loop load: no open-loop arrival process yet (coordinated
-    omission).
-  - In-process stub, not a real network call.
-  - One JVM, fixed hardware; JIT and GC add noise.
-  - One workload: no retries, caches or multi-node effects.
+  #canvas({
+    node((0, 3), [worker], name: "w", size: 12pt)
+    node((7.5, 3), [stub · D, N], name: "s", size: 12pt)
+    edge("w.east", "s.west")
+    edge("s.south", (7.5, 0), dash: "dashed")
+    edge((7.5, 0), (0, 0), dash: "dashed")
+    edge((0, 0), "w.south", dash: "dashed")
+    note((2.5, -0.8), [next request only after completion], size: 10pt)
+  })
 
-  #v(0.6em)
-  #small[All of them are stated explicitly rather than hidden.]
+  #v(0.3em)
+  - Closed-loop load: no open-loop arrival process (coordinated omission).
+  - In-process stub, not a real network call.
+  - One JVM, fixed hardware; JIT and GC noise.
 ]
 
-// ---------------------------------------------------------------- thanks
+// ---------------------------------------------------------------- 17 thanks
 
 #slide[
   #set align(horizon)

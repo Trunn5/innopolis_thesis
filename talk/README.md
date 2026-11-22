@@ -1,12 +1,12 @@
 # Слайды доклада (presentation as code)
 
-Колода на Typst + polylux. Исходник — `slides.typ`, собирается в PDF.
+Колода на Typst + polylux, схемы — на cetz. Исходник — `slides.typ`, собирается в PDF. Нумерация в правом нижнем углу; на титульном слайде номера нет, отсчёт идёт со второго слайда (2).
 
 ```bash
 typst compile talk/slides.typ talk/build/slides.pdf
 ```
 
-Нужны Typst (0.12+) и сеть для первой загрузки пакета `@preview/polylux:0.4.0`.
+Нужны Typst (0.12+) и сеть для первой загрузки пакетов `@preview/polylux:0.4.0` и `@preview/cetz:0.3.4`.
 
 Превью отдельных страниц в PNG:
 
