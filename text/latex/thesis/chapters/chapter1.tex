@@ -9,6 +9,8 @@ A JVM backend serves many requests at once. A request may spend time on the CPU,
 
 Public comparisons usually take two or three of these models at a time and report throughput, latency, and memory for one or two workloads. They also mix two factors. The first is the scheduler: a bounded pool of platform threads, or virtual threads that leave the carrier thread while blocked. The second is the abstraction: blocking code, Scala \texttt{Future}, ZIO fibers, or Kotlin coroutines. A single throughput number from such a mix does not say which resource saturated, and it does not say where the limit should be configured. For Java threads the placement has been studied: Oracle’s guide for virtual threads recommends a \texttt{Semaphore} around the call to a capped service, and two public experiments, a Swift database test and a Spring Boot load-shedding test, measured where the limit works best. For \texttt{Future}, ZIO, and Kotlin coroutines nothing comparable was found (Chapter 2).
 
+The practical problem is the choice of a model. A team that starts a JVM service has no single source that says which of the five models fits its workload: whether the advantage of a model on I/O survives when a dependency is capped, what the model costs on CPU-bound work, how it degrades under overload, and whether it releases resources when a request is cancelled. The choice is then made by habit or by a single benchmark number.
+
 \section{Object and subject}
 
 The object of the study is a JVM backend that processes requests in parallel. The subject is how five concurrency models differ on one property list when the request logic is the same.
@@ -25,7 +27,7 @@ The models are:
 
 Every experiment uses the same logical request: a CPU loop; a wait on an in-process stub of an external service; a request with several outbound calls; cancellation on timeout. The last two parts belong to the composite scenario. The stub has a fixed delay, a cap on simultaneous calls, and a count of occupied slots. The study compares models, not business algorithms.
 
-In all five models the call to the stub blocks. Models 1, 3, 4, and 5 run on a fixed pool of platform threads, so they differ only in the abstraction; model 2 differs in the scheduler. Implementation details are given in the benchmark chapter.
+The logical request is fixed; its implementation is idiomatic for each model. Every model is run with a blocking call to the stub, because blocking clients (JDBC, many HTTP clients) are common in practice. Models 3, 4, and 5 are also run with a non-blocking wait, because a blocking call on these runtimes holds a pool thread and reduces them to a thread pool. Implementation details are given in the benchmark chapter.
 
 \section{Properties}
 
@@ -35,35 +37,35 @@ The models are compared on five groups of properties.
 \item \textbf{Resources and limits.} Which resource runs out first: the thread pool, the external cap, or the runtime’s worker pool. How many OS threads are used. How much overhead remains at the same load, measured as the OS thread count and heap use. How many requests can stay in flight before latency breaks.
 \item \textbf{Behavior under load.} Throughput. Latency at the 95th and 99th percentiles. Overload when offered concurrency exceeds a limit: the queue grows, and new work waits.
 \item \textbf{Cancellation.} Whether cancel reaches the parallel outbound calls. Whether an occupied slot is released. Whether child tasks are tied to the parent request, or must be cancelled by hand.
-\item \textbf{Waiting.} A blocking wait on a pool thread, against an explicit non-blocking wait (a variant outside the main runs). The risk of occupying a pool that was built for asynchronous tasks.
+\item \textbf{Waiting.} A blocking wait on a pool thread, against a non-blocking wait in models 3, 4, and 5. The risk of occupying a pool that was built for asynchronous tasks.
 \item \textbf{Errors and engineering.} What happens when one of several parallel calls fails. Where the parallelism limit is set. What it takes to write the same request in all five models, compared as lines of code and the constructs used; this row is qualitative.
 \end{itemize}
 
-The first three groups are measured. The last two are assessed from the code and the literature.
+The first four groups are measured. The last one is assessed from the code and the literature.
 
 \section{Goal and question}
 
-The goal is to compare the five models on this list and to show where parallelism should be bounded and how cancellation behaves.
+The goal is to determine the advantages, the limitations, and the boundaries of applicability of the five models for JVM backend services, and to turn them into recommendations for choosing a model.
 
 The tasks are:
 
 \begin{enumerate}
 \item Fix the property list and describe the five models.
 \item Build a benchmark with a stub that controls delay, the concurrency cap, and occupied slots.
-\item Run CPU-only load, I/O below the stub cap, I/O above the stub cap, a composite request, and cancellation.
+\item Run the scenarios: CPU-only, blocking I/O, non-blocking I/O, mixed CPU and I/O, a capped dependency, overload, a fan-out request, and cancellation.
 \item Identify, for each model, the resource that is exhausted first when the pool size and the stub cap are varied separately.
 \item Produce a model-by-property table, recommendations, and the scope of those recommendations.
 \end{enumerate}
 
-The research question is: how does the choice of concurrency model change the limits of a JVM backend, and where in the architecture must a bound on parallel work be set?
+The main research question is: what are the trade-offs between the JVM concurrency models, and under which workload characteristics and architectural requirements is each model preferable for a backend service? Two narrower questions follow from it: which resource limits each model first, and where in the architecture a bound on parallel work must be set.
 
-The working hypothesis is that models 1, 3, 4, and 5 are limited by the pool size, because a blocking call holds a pool thread, and so behave alike up to their own overhead. A virtual thread releases its carrier while it waits, so it should reach the cap of the stub. If \texttt{Future}, ZIO, and Kotlin wait without blocking, they should behave like virtual threads; this variant is checked separately. The differences between the models are then expected mainly in overhead and in cancellation.
+The working hypothesis is that with a blocking call models 1, 3, 4, and 5 are limited by the pool size, because the call holds a pool thread, and so behave alike up to their own overhead. A virtual thread releases its carrier while it waits, so it should reach the cap of the stub. With a non-blocking wait \texttt{Future}, ZIO, and Kotlin should also reach the cap. The differences between the models are then expected mainly in overhead, in behavior under overload, and in cancellation.
 
 \section{Result and scope}
 
 The result is the property list, the measurements, the table, and the recommendations.
 
-The work stays on one JVM. The dependency is a stub, not a network service. The load is closed-loop: a fixed number of workers, each sending the next request when the previous one ends; an open-loop variant with a fixed arrival rate is discussed in the benchmark chapter. Distributed actors, reactive streams (Project Reactor), retry policy, adaptive concurrency limits, cache-level effects, multi-node runs, production traces, and a survey of HTTP or JDBC clients are out of scope. Pinning of a virtual thread inside \texttt{synchronized} or native code is also out of scope.
+The work stays on one JVM. The dependency is a stub, not a network service. Capacity scenarios use a closed-loop load: a fixed number of workers, each sending the next request when the previous one ends. The overload scenario uses an open-loop load: requests arrive at a fixed rate whether or not earlier ones have finished, and latency is counted from arrival, so time spent in a queue is included. Distributed actors, reactive streams (Project Reactor), retry policy, adaptive concurrency limits, cache-level effects, multi-node runs, production traces, and a survey of HTTP or JDBC clients are out of scope. Pinning of a virtual thread inside \texttt{synchronized} or native code is also out of scope.
 
 \section{Structure}
 
