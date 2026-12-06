@@ -3,18 +3,24 @@ package com.innopolis.thesis.benchmark.harness;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 /**
  * In-process stand-in for an external API: fixed delay and a hard cap
  * on how many calls may run at once.
  */
-public final class StubExternalService {
+public final class StubExternalService implements AutoCloseable {
 
     private final long delayNanos;
     private final int maxConcurrentCalls;
     private final Semaphore concurrencyLimit;
+    private final ExecutorService asyncExecutor;
     private final AtomicInteger occupiedSlots = new AtomicInteger();
     private final AtomicInteger peakOccupiedSlots = new AtomicInteger();
+    private final AtomicInteger slotsAtCancellation = new AtomicInteger();
 
     public StubExternalService(long delayNanos, int maxConcurrentCalls) {
         if (maxConcurrentCalls < 1) {
@@ -25,6 +31,11 @@ public final class StubExternalService {
         // Fair queue: a call waits its turn. An unfair semaphore lets a thread
         // that just finished barge ahead, which inflates p99 and hides the queue.
         this.concurrencyLimit = new Semaphore(maxConcurrentCalls, true);
+        this.asyncExecutor = Executors.newFixedThreadPool(maxConcurrentCalls, task -> {
+            Thread thread = new Thread(task, "stub-async-" + System.identityHashCode(task));
+            thread.setDaemon(true);
+            return thread;
+        });
     }
 
     /**
@@ -47,6 +58,34 @@ public final class StubExternalService {
         }
     }
 
+    /**
+     * Starts one external call and returns a cancellable completion handle.
+     * The model thread does not perform the sleep itself; the stub owns these
+     * workers so that fan-out can be composed without a pool deadlock.
+     */
+    public AsyncCall callAsync() {
+        CompletableFuture<Long> completion = new CompletableFuture<>();
+        Future<?> task = asyncExecutor.submit(() -> {
+            try {
+                completion.complete(call());
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                completion.completeExceptionally(ex);
+            } catch (RuntimeException ex) {
+                completion.completeExceptionally(ex);
+            }
+        });
+        return new AsyncCall(completion, task);
+    }
+
+    public int slotsAtLastCancellation() {
+        return slotsAtCancellation.get();
+    }
+
+    public void resetCancellationStats() {
+        slotsAtCancellation.set(0);
+    }
+
     public int occupiedSlots() {
         return occupiedSlots.get();
     }
@@ -61,5 +100,35 @@ public final class StubExternalService {
 
     public int maxConcurrentCalls() {
         return maxConcurrentCalls;
+    }
+
+    @Override
+    public void close() {
+        asyncExecutor.shutdownNow();
+    }
+
+    public final class AsyncCall {
+
+        private final CompletableFuture<Long> completion;
+        private final Future<?> task;
+
+        private AsyncCall(CompletableFuture<Long> completion, Future<?> task) {
+            this.completion = completion;
+            this.task = task;
+        }
+
+        public CompletableFuture<Long> completion() {
+            return completion;
+        }
+
+        public boolean cancel() {
+            if (task.isDone()) {
+                return false;
+            }
+            slotsAtCancellation.accumulateAndGet(occupiedSlots.get(), Math::max);
+            boolean cancelled = task.cancel(true);
+            completion.cancel(false);
+            return cancelled;
+        }
     }
 }
