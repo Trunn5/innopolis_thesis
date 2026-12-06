@@ -11,6 +11,6 @@ public final class DiscardSink implements ResultSink {
     }
 
     @Override
-    public void addWorker(List<Long> latencyNanos, List<Long> waitNanos, long failures) {
+    public void addWorker(List<Long> latencyNanos, List<Long> waitNanos, long failures, long timedOut) {
     }
 }

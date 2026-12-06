@@ -12,13 +12,20 @@ public final class MetricsCollector implements ResultSink {
     private final List<Integer> occupiedSlotSamples = new ArrayList<>();
     private long completed;
     private long failed;
+    private long timedOut;
 
     @Override
-    public synchronized void addWorker(List<Long> latencyNanos, List<Long> waitNanos, long workerFailures) {
+    public synchronized void addWorker(
+            List<Long> latencyNanos,
+            List<Long> waitNanos,
+            long workerFailures,
+            long workerTimedOut
+    ) {
         latenciesNanos.addAll(latencyNanos);
         externalWaitNanos.addAll(waitNanos);
         completed += latencyNanos.size();
         failed += workerFailures;
+        timedOut += workerTimedOut;
     }
 
     public synchronized void sample(int platformThreads, int occupiedSlots) {
@@ -32,6 +39,10 @@ public final class MetricsCollector implements ResultSink {
 
     public synchronized long failed() {
         return failed;
+    }
+
+    public synchronized long timedOut() {
+        return timedOut;
     }
 
     public synchronized List<Long> latenciesNanos() {
@@ -73,6 +84,7 @@ public final class MetricsCollector implements ResultSink {
         occupiedSlotSamples.clear();
         completed = 0;
         failed = 0;
+        timedOut = 0;
     }
 
     private static double averageLong(List<Long> values) {

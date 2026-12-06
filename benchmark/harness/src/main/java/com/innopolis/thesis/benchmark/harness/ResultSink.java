@@ -7,5 +7,5 @@ import java.util.List;
  */
 public interface ResultSink {
 
-    void addWorker(List<Long> latencyNanos, List<Long> waitNanos, long failures);
+    void addWorker(List<Long> latencyNanos, List<Long> waitNanos, long failures, long timedOut);
 }

@@ -106,6 +106,8 @@ public final class LiveStatus {
         number(json, "elapsedSec", result.elapsedNanos() / 1_000_000_000.0);
         number(json, "completed", result.completed());
         number(json, "failedCount", result.failed());
+        number(json, "timedOut", result.timedOut());
+        number(json, "slotsAfterCancel", (long) result.slotsAfterCancel());
         number(json, "throughputRps", result.throughputRps());
         number(json, "occupiedSlots", (long) result.maxOccupiedSlots());
         number(json, "platformThreads", result.avgPlatformThreads());

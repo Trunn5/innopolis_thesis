@@ -14,7 +14,9 @@ public final class WorkerBuffer {
 
     private final List<Long> latencies = new ArrayList<>();
     private final List<Long> waits = new ArrayList<>();
+    private volatile int cpuSink;
     private long failures;
+    private long timedOut;
 
     public static void resetLiveCompleted() {
         liveCompleted.set(0);
@@ -34,7 +36,15 @@ public final class WorkerBuffer {
         failures++;
     }
 
+    public void recordTimeout() {
+        timedOut++;
+    }
+
+    public void consumeCpu(int value) {
+        cpuSink = value;
+    }
+
     public void flushTo(ResultSink sink) {
-        sink.addWorker(latencies, waits, failures);
+        sink.addWorker(latencies, waits, failures, timedOut);
     }
 }

@@ -48,6 +48,7 @@ public final class Meter {
 
             metrics.reset();
             externalService.resetPeakOccupiedSlots();
+            externalService.resetCancellationStats();
             WorkerBuffer.resetLiveCompleted();
             liveStatus.phase("running");
             long measuredStart = System.nanoTime();
@@ -126,9 +127,15 @@ public final class Meter {
                 config.inFlight(),
                 config.externalLimit(),
                 config.externalDelayMs(),
+                config.externalCalls(),
+                config.fanOut(),
+                config.timeoutMs(),
+                config.waitMode(),
                 config.duration(),
                 metrics.completed(),
                 metrics.failed(),
+                metrics.timedOut(),
+                externalService.slotsAtLastCancellation(),
                 elapsedNanos,
                 percentile(sorted, 50),
                 percentile(sorted, 95),
@@ -138,7 +145,15 @@ public final class Meter {
                 metrics.maxPlatformThreads(),
                 metrics.avgOccupiedSlots(),
                 maxOccupied,
-                metrics.avgExternalWaitNanos()
+                metrics.avgExternalWaitNanos(),
+                config.runId(),
+                config.repeatId(),
+                config.jdkVersion(),
+                config.gitCommit(),
+                config.host(),
+                config.cpuCount(),
+                config.command(),
+                config.manifest()
         );
     }
 
@@ -174,11 +189,55 @@ public final class Meter {
             int poolSize,
             int externalLimit,
             int externalDelayMs,
+            int externalCalls,
+            boolean fanOut,
+            int timeoutMs,
+            String waitMode,
             int inFlight,
             Duration duration,
             Path csvOutput,
-            Duration warmup
+            Duration warmup,
+            String runId,
+            int repeatId,
+            String jdkVersion,
+            String gitCommit,
+            String host,
+            int cpuCount,
+            String command,
+            String manifest
     ) {
+        public RunConfig(
+                String scenario,
+                int poolSize,
+                int externalLimit,
+                int externalDelayMs,
+                int inFlight,
+                Duration duration,
+                Path csvOutput,
+                Duration warmup
+            ) {
+                this(scenario, poolSize, externalLimit, externalDelayMs, 1, false, 0,
+                    "blocking", inFlight, duration, csvOutput, warmup,
+                    "manual", 1, "unknown", "unknown", "unknown", 0, "unknown", "unknown");
+        }
+
+        public RunConfig(
+                String scenario,
+                int poolSize,
+                int externalLimit,
+                int externalDelayMs,
+                int externalCalls,
+                boolean fanOut,
+                int timeoutMs,
+                int inFlight,
+                Duration duration,
+                Path csvOutput,
+                Duration warmup
+            ) {
+                this(scenario, poolSize, externalLimit, externalDelayMs, externalCalls, fanOut, timeoutMs,
+                    "blocking", inFlight, duration, csvOutput, warmup,
+                    "manual", 1, "unknown", "unknown", "unknown", 0, "unknown", "unknown");
+        }
     }
 
     public record RunResult(
@@ -188,9 +247,15 @@ public final class Meter {
             int inFlight,
             int externalLimit,
             int externalDelayMs,
+            int externalCalls,
+            boolean fanOut,
+            int timeoutMs,
+            String waitMode,
             Duration duration,
             long completed,
             long failed,
+            long timedOut,
+            int slotsAfterCancel,
             long elapsedNanos,
             long p50LatencyNanos,
             long p95LatencyNanos,
@@ -200,7 +265,15 @@ public final class Meter {
             int maxPlatformThreads,
             double avgOccupiedSlots,
             int maxOccupiedSlots,
-            double avgExternalWaitNanos
+            double avgExternalWaitNanos,
+            String runId,
+            int repeatId,
+            String jdkVersion,
+            String gitCommit,
+            String host,
+            int cpuCount,
+            String command,
+            String manifest
     ) {
         public double throughputRps() {
             double seconds = elapsedNanos / 1_000_000_000.0;
@@ -208,10 +281,10 @@ public final class Meter {
         }
 
         public static String csvHeader() {
-            return "model,scenario,pool_size,in_flight,external_limit,external_delay_ms,duration_sec,"
-                    + "completed,failed,throughput_rps,p50_ms,p95_ms,p99_ms,avg_ms,"
+            return "model,scenario,pool_size,in_flight,external_limit,external_delay_ms,external_calls,fan_out,timeout_ms,wait_mode,duration_sec,"
+                    + "completed,failed,timed_out,slots_after_cancel,throughput_rps,p50_ms,p95_ms,p99_ms,avg_ms,"
                     + "avg_platform_threads,max_platform_threads,avg_occupied_slots,max_occupied_slots,"
-                    + "avg_external_wait_ms";
+                    + "avg_external_wait_ms,run_id,repeat_id,jdk_version,git_commit,host,cpu_count,command,manifest";
         }
 
         public String toCsvRow() {
@@ -223,9 +296,15 @@ public final class Meter {
                     Integer.toString(inFlight),
                     Integer.toString(externalLimit),
                     Integer.toString(externalDelayMs),
+                    Integer.toString(externalCalls),
+                    Boolean.toString(fanOut),
+                    Integer.toString(timeoutMs),
+                    waitMode,
                     String.format(Locale.ROOT, "%.1f", duration.toMillis() / 1000.0),
                     Long.toString(completed),
                     Long.toString(failed),
+                    Long.toString(timedOut),
+                    Integer.toString(slotsAfterCancel),
                     String.format(Locale.ROOT, "%.2f", throughputRps()),
                     ms(p50LatencyNanos),
                     ms(p95LatencyNanos),
@@ -235,8 +314,24 @@ public final class Meter {
                     Integer.toString(maxPlatformThreads),
                     String.format(Locale.ROOT, "%.1f", avgOccupiedSlots),
                     Integer.toString(maxOccupiedSlots),
-                    ms(avgExternalWaitNanos)
+                    ms(avgExternalWaitNanos),
+                    csv(runId),
+                    Integer.toString(repeatId),
+                    csv(jdkVersion),
+                    csv(gitCommit),
+                    csv(host),
+                    Integer.toString(cpuCount),
+                    csv(command),
+                    csv(manifest)
             );
+        }
+
+        private static String csv(String value) {
+            String safe = value == null ? "" : value;
+            if (safe.indexOf(',') >= 0 || safe.indexOf('"') >= 0 || safe.indexOf('\n') >= 0) {
+                return "\"" + safe.replace("\"", "\"\"") + "\"";
+            }
+            return safe;
         }
 
         private static String ms(double nanos) {
@@ -247,13 +342,16 @@ public final class Meter {
         public String toString() {
             return String.format(
                     Locale.ROOT,
-                    "%s scenario=%s completed=%d failed=%d throughput=%.2f rps "
+                    "%s scenario=%s waitMode=%s completed=%d failed=%d timedOut=%d slotsAfterCancel=%d throughput=%.2f rps "
                             + "p50=%.2fms p99=%.2fms platformThreads avg=%.1f max=%d "
                             + "occupiedSlots avg=%.1f max=%d externalWait=%.2fms",
                     model,
                     scenario,
+                    waitMode,
                     completed,
                     failed,
+                    timedOut,
+                    slotsAfterCancel,
                     throughputRps(),
                     p50LatencyNanos / 1_000_000.0,
                     p99LatencyNanos / 1_000_000.0,
