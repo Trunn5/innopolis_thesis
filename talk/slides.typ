@@ -344,7 +344,7 @@
     node((7, 6), [Main · CLI], name: "main", size: 11pt)
     node((7, 3.5), [ConcurrencyModel], name: "cm", size: 11pt)
     node((7, 1), [Workload], name: "wl", size: 11pt)
-    node((14, 2.5), [ExecutorModel], name: "em", size: 11pt)
+    node((14, 2.5), [BlockingExecutorModel], name: "em", size: 11pt)
     node((14, 0.2), [platform · virtual], name: "models", size: 11pt)
     edge("root.east", "main.west")
     edge("root.east", "cm.west")

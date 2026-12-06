@@ -1,4 +1,6 @@
-package com.innopolis.thesis.benchmark;
+package university.innopolis.thesis.benchmark.model;
+
+import university.innopolis.thesis.benchmark.Workload;
 
 import java.util.List;
 

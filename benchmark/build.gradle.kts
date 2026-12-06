@@ -13,5 +13,5 @@ java {
 }
 
 application {
-    mainClass.set("com.innopolis.thesis.benchmark.Main")
+    mainClass.set("university.innopolis.thesis.benchmark.Main")
 }

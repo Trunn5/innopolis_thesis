@@ -1,33 +1,29 @@
-package com.innopolis.thesis.benchmark;
+package university.innopolis.thesis.benchmark.model;
+
+import university.innopolis.thesis.benchmark.Workload;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
-/** Blocking request loop on a Java executor: platform or virtual threads. */
-public final class ExecutorModel implements ConcurrencyModel {
+/**
+ * Blocking request loop on a Java executor. Subclasses differ only in the executor,
+ * so platform and virtual threads run exactly the same loop.
+ */
+public abstract class BlockingExecutorModel implements ConcurrencyModel {
 
     private final String name;
     private final ExecutorService executor;
 
-    private ExecutorModel(String name, ExecutorService executor) {
+    protected BlockingExecutorModel(String name, ExecutorService executor) {
         this.name = name;
         this.executor = executor;
     }
 
-    public static ExecutorModel platform(int poolSize) {
-        return new ExecutorModel("platform", Executors.newFixedThreadPool(poolSize));
-    }
-
-    public static ExecutorModel virtual() {
-        return new ExecutorModel("virtual", Executors.newVirtualThreadPerTaskExecutor());
-    }
-
     @Override
-    public String name() {
+    public final String name() {
         return name;
     }
 
