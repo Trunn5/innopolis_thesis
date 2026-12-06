@@ -2,14 +2,23 @@ package com.innopolis.thesis.benchmark.coroutines
 
 import com.innopolis.thesis.benchmark.harness.ConcurrencyModel
 import com.innopolis.thesis.benchmark.harness.CpuWork
+import com.innopolis.thesis.benchmark.harness.RequestTimedOutException
 import com.innopolis.thesis.benchmark.harness.ResultSink
+import com.innopolis.thesis.benchmark.harness.StubExternalService
 import com.innopolis.thesis.benchmark.harness.WorkerBuffer
 import com.innopolis.thesis.benchmark.harness.Workload
 import kotlinx.coroutines.ExecutorCoroutineDispatcher
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.CancellationException
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -40,10 +49,15 @@ class CoroutineModel(poolSize: Int) : ConcurrencyModel {
                         val buffer = WorkerBuffer()
                         try {
                             while (System.nanoTime() < deadlineNanos) {
-                                val start = System.nanoTime()
+                                val arrivalNanos = System.nanoTime()
                                 try {
-                                    val wait = handle(workload)
-                                    buffer.recordSuccess(System.nanoTime() - start, wait)
+                                    yield()
+                                    val wait = handle(workload, buffer, arrivalNanos)
+                                    buffer.recordSuccess(System.nanoTime() - arrivalNanos, wait)
+                                } catch (ex: RequestTimedOutException) {
+                                    buffer.recordTimeout()
+                                } catch (ex: CancellationException) {
+                                    throw ex
                                 } catch (ex: Exception) {
                                     buffer.recordFailure()
                                 }
@@ -57,14 +71,77 @@ class CoroutineModel(poolSize: Int) : ConcurrencyModel {
         }
     }
 
-    private fun handle(workload: Workload): Long {
-        CpuWork.run(workload.computeIterations())
+    private suspend fun handle(workload: Workload, buffer: WorkerBuffer, arrivalNanos: Long): Long {
+        CpuWork.run(workload.computeIterations(), buffer)
+        if (workload.fanOut()) {
+            return fanOutCalls(workload, arrivalNanos)
+        }
+        if (workload.nonBlockingWait()) {
+            return asyncExternalCalls(workload, arrivalNanos)
+        }
         var wait = 0L
         repeat(workload.externalCallCount()) {
             wait += workload.external().call()
         }
         return wait
     }
+
+    private suspend fun asyncExternalCalls(workload: Workload, arrivalNanos: Long): Long {
+        val body: suspend () -> Long = {
+            var wait = 0L
+            repeat(workload.externalCallCount()) {
+                wait += awaitCall(workload.external().callAsync())
+            }
+            wait
+        }
+        if (workload.timeoutNanos() == 0L) return body()
+        val remainingNanos = workload.timeoutNanos() - (System.nanoTime() - arrivalNanos)
+        if (remainingNanos <= 0L) throw RequestTimedOutException()
+        return try {
+            withTimeout(maxOf(1L, (remainingNanos + 999_999L) / 1_000_000L)) { body() }
+        } catch (ex: kotlinx.coroutines.TimeoutCancellationException) {
+            throw RequestTimedOutException()
+        }
+    }
+
+    private suspend fun fanOutCalls(workload: Workload, arrivalNanos: Long): Long {
+        val calls = List(workload.externalCallCount()) { workload.external().callAsync() }
+        return try {
+            val body: suspend () -> Long = {
+                coroutineScope {
+                    calls.map { call -> async { awaitCall(call) } }.sumOf { it.await() }
+                }
+            }
+            if (workload.timeoutNanos() == 0L) {
+                body()
+            } else {
+                val remainingNanos = workload.timeoutNanos() - (System.nanoTime() - arrivalNanos)
+                if (remainingNanos <= 0L) throw RequestTimedOutException()
+                withTimeout(maxOf(1L, (remainingNanos + 999_999L) / 1_000_000L)) { body() }
+            }
+        } catch (ex: RequestTimedOutException) {
+            calls.forEach { it.cancel() }
+            throw ex
+        } catch (ex: kotlinx.coroutines.TimeoutCancellationException) {
+            calls.forEach { it.cancel() }
+            throw RequestTimedOutException()
+        } catch (ex: CancellationException) {
+            calls.forEach { it.cancel() }
+            throw ex
+        }
+    }
+
+    private suspend fun awaitCall(call: StubExternalService.AsyncCall): Long =
+        suspendCancellableCoroutine { continuation ->
+            call.completion().whenComplete { value, error ->
+                if (error == null) {
+                    continuation.resume(value ?: 0L)
+                } else {
+                    continuation.resumeWithException(error)
+                }
+            }
+            continuation.invokeOnCancellation { call.cancel() }
+        }
 
     override fun close() {
         dispatcher.close()
