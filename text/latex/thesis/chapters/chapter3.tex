@@ -1,0 +1,58 @@
+\chapter{Benchmark and preliminary results}
+\label{chap:benchmark}
+
+This chapter records the first end-to-end run of the benchmark described in
+the introduction. It is included to make the experimental artifact visible in
+the thesis; the repeated measurements and the full analysis will be expanded
+in the final benchmark and results chapters.
+
+\section{Experimental setup}
+
+The runner executes the same logical request for five models: a bounded pool
+of platform threads, Java virtual threads, Scala \texttt{Future}, ZIO fibers,
+and Kotlin coroutines. Each run has a one-second warm-up and a two-second
+measurement window on the same JVM. The scenarios vary the CPU work, the
+external delay, the worker-pool size, and the stub's concurrency cap. The
+stub is in-process and uses a semaphore, so the charts measure scheduling and
+queueing effects without network noise.
+
+The matrix contains five repetitions for each of the twenty model--scenario
+pairs. The graph generator plots the arithmetic mean for each pair. This is a
+preliminary matrix: the final study will add the fan-out, cancellation, and
+open-loop overload scenarios and report uncertainty intervals.
+
+\section{Observed behavior}
+
+Figure~\ref{fig:throughput} shows mean throughput across the five repetitions.
+In the pool-bound scenario the
+virtual-thread implementation is able to keep all in-flight requests active,
+while the blocking pool implementations stop near their four-worker limit.
+In the stub-bound scenario all models converge near the same service cap;
+the limiting resource has moved from the worker pool to the dependency.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{figs/throughput-by-scenario.png}
+  \caption{Exploratory throughput by scenario and model.}
+  \label{fig:throughput}
+\end{figure}
+
+Figure~\ref{fig:p99} shows the corresponding mean 99th-percentile latency. The
+large tail for Scala \texttt{Future} in the pool-bound scenario is consistent
+with queueing behind a small blocking worker pool. The final analysis will
+report the spread across repetitions as well as the mean.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{figs/p99-by-scenario.png}
+  \caption{Exploratory p99 latency by scenario and model.}
+  \label{fig:p99}
+\end{figure}
+
+\section{Limits of this snapshot}
+
+The run uses a closed-loop load, one machine, one JVM, and an in-process stub.
+JIT compilation and garbage collection can move the values between runs. The
+final claims will use confidence intervals and the cancellation and overload scenarios listed in
+Chapter~\ref{chap:intro}. The figures are therefore evidence that the runner
+and its reporting path work, while the final recommendations remain pending.

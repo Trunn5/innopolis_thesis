@@ -337,15 +337,15 @@
 // ---------------------------------------------------------------- 11 status
 
 #slide[
-  == Current status: v0 prototype
+  == Current status: benchmark matrix
 
   #canvas({
     node((0, 3.5), [benchmark/], name: "root", size: 12pt)
     node((7, 6), [Main · CLI], name: "main", size: 11pt)
-    node((7, 3.5), [ConcurrencyModel], name: "cm", size: 11pt)
-    node((7, 1), [Workload], name: "wl", size: 11pt)
-    node((14, 2.5), [BlockingExecutorModel], name: "em", size: 11pt)
-    node((14, 0.2), [platform · virtual], name: "models", size: 11pt)
+    node((7, 3.5), [shared harness], name: "cm", size: 11pt)
+    node((7, 1), [four scenarios], name: "wl", size: 11pt)
+    node((14, 2.5), [five model modules], name: "em", size: 11pt)
+    node((14, 0.2), [CSV · dashboard · PNG], name: "models", size: 11pt)
     edge("root.east", "main.west")
     edge("root.east", "cm.west")
     edge("root.east", "wl.west")
@@ -354,52 +354,33 @@
   })
 
   #v(0.4em)
-  Java 21, Gradle, about 150 lines of code.
+  Java 21, Gradle, five models, four scenarios, CSV and reproducible PNG charts.
 ]
 
-// ---------------------------------------------------------------- 12 smoke
+// ---------------------------------------------------------------- 12 chart throughput
 
 #slide[
-  == First smoke run (preliminary)
+  == Exploratory throughput
 
-  #grid(
-    columns: (1fr, 1fr),
-    column-gutter: 30pt,
-    [
-      #text(size: 11pt, fill: muted)[throughput, req/s]
-      #v(2pt)
-      #block(height: 3.8cm, grid(
-        columns: (1fr, 1fr),
-        align(bottom + center)[#stack(spacing: 3pt, bar-label[342], align(center)[#rect(width: 30pt, height: 0.9cm, fill: accent)])],
-        align(bottom + center)[#stack(spacing: 6pt, bar-label[1 380], align(center)[#rect(width: 30pt, height: 2.5cm, fill: accent)])],
-      ))
-      #v(2pt)
-      #line(length: 100%, stroke: 0.8pt + muted)
-      #grid(columns: (1fr, 1fr), align(center, text(size: 10pt, fill: muted)[platform]), align(center, text(size: 10pt, fill: muted)[virtual]))
-    ],
-    [
-      #text(size: 11pt, fill: muted)[p99, ms]
-      #v(2pt)
-      #block(height: 3.8cm, grid(
-        columns: (1fr, 1fr),
-        align(bottom + center)[#stack(spacing: 3pt, bar-label[25], align(center)[#rect(width: 30pt, height: 1.4cm, fill: amber)])],
-        align(bottom + center)[#stack(spacing: 6pt, bar-label[50], align(center)[#rect(width: 30pt, height: 2.4cm, fill: amber)])],
-      ))
-      #v(2pt)
-      #line(length: 100%, stroke: 0.8pt + muted)
-      #grid(columns: (1fr, 1fr), align(center, text(size: 10pt, fill: muted)[platform]), align(center, text(size: 10pt, fill: muted)[virtual]))
-    ],
-  )
-
-  #v(0.4em)
-  #small[64 workers · delay 20 ms · cap 32 · 1 s · *not a conclusion*:
-    no warm-up, and queueing time is not counted, so p99 is understated.]
+  #align(center)[#image("figs/throughput-by-scenario.png", width: 92%)]
+  #v(0.2em)
+  #small[One short run per model–scenario pair; final claims require repeats.]
 ]
 
-// ---------------------------------------------------------------- 13 gaps
+// ---------------------------------------------------------------- 13 chart p99
 
 #slide[
-  == Not implemented yet
+  == Exploratory tail latency
+
+  #align(center)[#image("figs/p99-by-scenario.png", width: 92%)]
+  #v(0.2em)
+  #small[The pool-bound scenario exposes queueing; the stub-bound scenario converges near the dependency cap.]
+]
+
+// ---------------------------------------------------------------- 14 gaps
+
+#slide[
+  == Implemented and remaining
 
   #grid(
     columns: (1fr, 1fr),
@@ -409,7 +390,7 @@
       #v(6pt)
       #stack(
         spacing: 10pt,
-        ..([two models], [latency and throughput], [CLI contract]).map(t => align(left, chip(t, fill: ok-soft, stroke: ok, size: 14pt))),
+        ..([five model modules], [four scenarios], [latency and throughput], [CSV + PNG charts], [batch dashboard]).map(t => align(left, chip(t, fill: ok-soft, stroke: ok, size: 14pt))),
       )
     ],
     align(left + top)[
@@ -418,11 +399,10 @@
       #stack(
         spacing: 10pt,
         ..(
-          [fan-out — one call, not k],
-          [timeout and cancellation],
-          [slot counters],
-          [scenarios and CSV],
-          [`Future`, ZIO, coroutines],
+          [repeat runs and confidence intervals],
+          [fan-out and cancellation scenarios],
+          [open-loop overload],
+          [final recommendations],
         ).map(t => align(left, chip(t, fill: warn-soft, stroke: warn, size: 14pt))),
       )
     ],

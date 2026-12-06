@@ -13,7 +13,6 @@ import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Set;
 import java.util.concurrent.Executors;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -24,19 +23,20 @@ import java.util.regex.Pattern;
  */
 public final class DashboardMain {
 
-    private static final Set<String> MODELS = Set.of(
+    private static final List<String> MODELS = List.of(
             "platform", "virtual", "scala-future", "zio", "kotlin"
     );
-    private static final Set<String> SCENARIOS = Set.of(
+    private static final List<String> SCENARIOS = List.of(
             "cpu", "io-below", "io-pool-bound", "io-stub-bound"
     );
-    private static final int MAX_HISTORY = 50;
+    private static final int MAX_HISTORY = 200;
 
     private final Path resultsDir;
     private final Path statusFile;
     private final Path runsFile;
     private final Object runLock = new Object();
     private Process active;
+    private volatile boolean batchRunning;
 
     private DashboardMain(Path resultsDir) {
         this.resultsDir = resultsDir;
@@ -101,61 +101,64 @@ public final class DashboardMain {
 
     private void startRun(HttpExchange exchange) throws IOException {
         String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
-        String model = stringField(body, "model");
         String scenario = stringField(body, "scenario");
         int duration = intField(body, "durationSec", 5);
-        if (!MODELS.contains(model) || !SCENARIOS.contains(scenario) || duration < 1 || duration > 120) {
+        if (!SCENARIOS.contains(scenario) || duration < 1 || duration > 120) {
             send(exchange, 400, "application/json; charset=utf-8",
-                    "{\"error\":\"model, scenario, or duration\"}");
+                    "{\"error\":\"scenario or duration\"}");
             return;
         }
 
         synchronized (runLock) {
-            if (active != null && active.isAlive()) {
+            if (batchRunning) {
                 send(exchange, 409, "application/json; charset=utf-8", "{\"error\":\"run in progress\"}");
                 return;
             }
-            LiveStatus.toFile(statusFile).starting(model, scenario);
-            String javaBin = Path.of(System.getProperty("java.home"), "bin", "java").toString();
-            ProcessBuilder builder = new ProcessBuilder(
-                    javaBin,
-                    "-XX:MaxRAMPercentage=75.0",
-                    "-cp",
-                    absoluteClasspath(),
-                    "com.innopolis.thesis.benchmark.Main",
-                    "--model", model,
-                    "--scenario", scenario,
-                    "--duration-sec", Integer.toString(duration),
-                    "--warmup-sec", "1",
-                    "--status-file", statusFile.toString(),
-                    "--csv", resultsDir.resolve("dashboard.csv").toString()
-            );
-            builder.inheritIO();
-            active = builder.start();
-            Process started = active;
-            Thread waiter = new Thread(() -> waitFor(started, model, scenario), "run-waiter");
-            waiter.setDaemon(true);
-            waiter.start();
+            batchRunning = true;
+            Thread batch = new Thread(() -> runBatch(scenario, duration), "benchmark-batch");
+            batch.setDaemon(true);
+            batch.start();
         }
         send(exchange, 202, "application/json; charset=utf-8", "{\"state\":\"starting\"}");
     }
 
-    private void waitFor(Process process, String model, String scenario) {
+    private void runBatch(String scenario, int duration) {
         try {
-            int code = process.waitFor();
-            if (code == 0) {
-                return;
+            for (String model : MODELS) {
+                LiveStatus.toFile(statusFile).starting(model, scenario);
+                String javaBin = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+                ProcessBuilder builder = new ProcessBuilder(
+                        javaBin,
+                        "-XX:MaxRAMPercentage=75.0",
+                        "-cp",
+                        absoluteClasspath(),
+                        "com.innopolis.thesis.benchmark.Main",
+                        "--model", model,
+                        "--scenario", scenario,
+                        "--duration-sec", Integer.toString(duration),
+                        "--warmup-sec", "1",
+                        "--status-file", statusFile.toString(),
+                        "--csv", resultsDir.resolve("dashboard.csv").toString()
+                );
+                builder.inheritIO();
+                active = builder.start();
+                int code = active.waitFor();
+                if (code != 0) {
+                    LiveStatus.toFile(statusFile).fail(model + " exited with " + code);
+                    return;
+                }
             }
-            String current = Files.exists(statusFile) ? Files.readString(statusFile) : "";
-            if (!current.contains("\"state\":\"finished\"")) {
-                LiveStatus live = LiveStatus.toFile(statusFile);
-                live.starting(model, scenario);
-                live.fail("exit " + code);
+        } catch (IOException ex) {
+            try {
+                LiveStatus.toFile(statusFile).fail(ex.getMessage());
+            } catch (IOException ignored) {
+                System.err.println("status: " + ignored.getMessage());
             }
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
-        } catch (IOException ex) {
-            System.err.println("wait: " + ex.getMessage());
+        } finally {
+            active = null;
+            batchRunning = false;
         }
     }
 

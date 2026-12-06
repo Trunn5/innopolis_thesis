@@ -24,18 +24,30 @@ mkdir -p "$ROOT/results"
 
 DURATION="${DURATION_SEC:-5}"
 WARMUP="${WARMUP_SEC:-1}"
+REPEATS="${REPEATS:-1}"
+
+if ! [[ "$REPEATS" =~ ^[1-9][0-9]*$ ]]; then
+  echo "REPEATS must be a positive integer" >&2
+  exit 1
+fi
 
 for scenario in cpu io-below io-pool-bound io-stub-bound; do
   for model in platform virtual scala-future zio kotlin; do
-    "$BIN" \
-      --model "$model" \
-      --scenario "$scenario" \
-      --duration-sec "$DURATION" \
-      --warmup-sec "$WARMUP" \
-      --csv "$CSV"
-    echo
+    for repeat in $(seq 1 "$REPEATS"); do
+      echo "scenario=$scenario model=$model repeat=$repeat/$REPEATS"
+      "$BIN" \
+        --model "$model" \
+        --scenario "$scenario" \
+        --duration-sec "$DURATION" \
+        --warmup-sec "$WARMUP" \
+        --csv "$CSV"
+      echo
+    done
   done
 done
+
+"$JAVA_HOME/bin/java" -Djava.awt.headless=true -cp "$ROOT/runner/build/install/benchmark/lib/*" \
+  com.innopolis.thesis.benchmark.GraphMain --csv "$CSV" --out "$ROOT/results/graphs"
 
 python3 - "$CSV" <<'PY'
 import csv, sys

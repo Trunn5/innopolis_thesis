@@ -63,24 +63,17 @@
     th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); font-size: 14px; }
     th { color: var(--muted); font-weight: 600; }
     h2 { font-size: 18px; margin: 0 0 12px; }
+    h3 { font-size: 16px; margin: 0 0 8px; }
+    .history-scenario { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin: 0 0 12px; overflow-x: auto; }
   </style>
 </head>
 <body>
 <main>
   <h1>Бенчмарк конкурентности</h1>
-  <p class="lead">Один прогон за раз. Пока он идёт, обновляются потоки ОС, занятые слоты и текущая скорость. Перцентили появляются после завершения.</p>
+  <p class="lead">Выберите сценарий. Одна кнопка последовательно прогоняет все пять моделей на одинаковых параметрах; после завершения они появляются в одной таблице.</p>
 
   <form id="form">
     <div class="row">
-      <label>Модель
-        <select name="model">
-          <option value="platform">Пул потоков</option>
-          <option value="virtual">Виртуальные потоки</option>
-          <option value="scala-future">Scala Future</option>
-          <option value="zio">ZIO</option>
-          <option value="kotlin">Корутины Kotlin</option>
-        </select>
-      </label>
       <label>Сценарий
         <select name="scenario">
           <option value="io-pool-bound">Маленький пул, большой лимит сервиса</option>
@@ -103,21 +96,8 @@
   </section>
 
   <section>
-    <h2>Прошлые запуски</h2>
-    <table>
-      <thead>
-        <tr>
-          <th>Модель</th>
-          <th>Сценарий</th>
-          <th>req/s</th>
-          <th>p99, мс</th>
-          <th>Потоки</th>
-          <th>Слоты</th>
-          <th>Ошибки</th>
-        </tr>
-      </thead>
-      <tbody id="history"></tbody>
-    </table>
+    <h2>Последний результат по каждому сценарию</h2>
+    <div id="history"></div>
   </section>
 </main>
 <script>
@@ -143,7 +123,8 @@ function metric(value, digits, label) {
 
 function renderCurrent(data) {
   const state = data.state || "idle";
-  document.getElementById("phase").textContent = phaseNames[state] || state;
+  const model = data.model ? ` · ${data.model}` : "";
+  document.getElementById("phase").textContent = (phaseNames[state] || state) + model;
   const busy = state === "starting" || state === "warmup" || state === "running";
   document.getElementById("start").disabled = busy;
   const parts = [
@@ -164,15 +145,36 @@ function renderCurrent(data) {
 
 function renderHistory(runs) {
   const body = document.getElementById("history");
-  body.innerHTML = (runs || []).map(run => `<tr>
-    <td>${run.model || ""}</td>
-    <td>${run.scenario || ""}</td>
-    <td>${num(run.throughputRps, 1)}</td>
-    <td>${num(run.p99Ms, 1)}</td>
-    <td>${num(run.platformThreads, 1)}</td>
-    <td>${num(run.occupiedSlots, 0)}</td>
-    <td>${num(run.failedCount, 0)}</td>
-  </tr>`).join("");
+  const scenarioNames = {
+    "cpu": "Только вычисления",
+    "io-below": "Нагрузка ниже лимитов",
+    "io-pool-bound": "Маленький пул, большой лимит сервиса",
+    "io-stub-bound": "Упор в лимит сервиса"
+  };
+  const latest = new Map();
+  (runs || []).forEach(run => {
+    if (run.scenario && run.model) latest.set(`${run.scenario}:${run.model}`, run);
+  });
+  const scenarios = [...new Set((runs || []).map(run => run.scenario).filter(Boolean))];
+  body.innerHTML = scenarios.map(scenario => {
+    const rows = [...latest.values()].filter(run => run.scenario === scenario);
+    rows.sort((a, b) => (a.model || "").localeCompare(b.model || ""));
+    return `<section class="history-scenario">
+      <h3>${scenarioNames[scenario] || scenario}</h3>
+      <table><thead><tr>
+        <th>Модель</th><th>req/s</th><th>p50, мс</th><th>p99, мс</th>
+        <th>Потоки ОС</th><th>Слоты</th><th>Ошибки</th>
+      </tr></thead><tbody>${rows.map(run => `<tr>
+        <td>${run.model || ""}</td>
+        <td>${num(run.throughputRps, 1)}</td>
+        <td>${num(run.p50Ms, 1)}</td>
+        <td>${num(run.p99Ms, 1)}</td>
+        <td>${num(run.platformThreads, 1)}</td>
+        <td>${num(run.occupiedSlots, 0)}</td>
+        <td>${num(run.failedCount, 0)}</td>
+      </tr>`).join("")}</tbody></table>
+    </section>`;
+  }).join("") || "<p class=\"phase\">Результатов пока нет.</p>";
 }
 
 async function tick() {
@@ -192,7 +194,6 @@ document.getElementById("form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const form = new FormData(event.target);
   const body = {
-    model: form.get("model"),
     scenario: form.get("scenario"),
     durationSec: Number(form.get("durationSec"))
   };
