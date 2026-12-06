@@ -22,7 +22,7 @@ All experiments use **one and the same request logic**: CPU work; waiting on a *
 
 Public work often reports throughput for one scenario. Teams also need **limits**, **overload behavior**, and **cancellation** (whether occupied dependency slots are released). Many benchmarks **confound** scheduling substrate (platform vs. virtual threads) and abstraction (blocking vs. fiber/coroutine runtime).
 
-**Research problem.** For the fixed workflow above, it is not yet systematically described how the five models differ on a **property list** that matters for backend design—not only speed and resource use, but first bottleneck, overload, and cancellation.
+**Research problem.** A team building a JVM backend has no systematic basis for **choosing** among the five models. Public comparisons cover two or three models on one or two workloads and report throughput; they do not say under which workload characteristics (CPU vs. I/O, blocking vs. non-blocking clients, capped dependencies, overload, fan-out with cancellation) each model keeps its advantage, and where it loses it. The thesis describes how the five models differ on a **property list** that matters for backend design—not only speed and resource use, but first bottleneck, overload, and cancellation—and turns the differences into boundaries of applicability.
 
 **Property list for comparison:**
 
@@ -40,7 +40,9 @@ Public work often reports throughput for one scenario. Teams also need **limits*
 
 **Primary research question (RQ0):**
 
-> How does the choice of concurrency model on the JVM affect backend service limits and the architectural placement of parallelism bounds?
+> What are the trade-offs between JVM concurrency models, and under which workload characteristics and architectural requirements is each model preferable for backend services?
+
+RQ1–RQ5 are supporting questions; together they answer RQ0.
 
 **Supporting questions:**
 
@@ -63,7 +65,7 @@ Public work often reports throughput for one scenario. Teams also need **limits*
 
 This work does **not** aim to discover a new concurrency primitive. Its contributions are **methodological and empirical**, oriented toward service design:
 
-1. **Factor-separated comparison.** A 2×2-style design separates scheduling substrate (platform vs. virtual threads) from abstraction (blocking vs. ZIO fibers), plus Scala `Future`/`ExecutionContext` and Kotlin coroutines as reference implementations, on **one equivalent request workflow**.
+1. **Five models on one logical request.** Platform threads, virtual threads, Scala `Future`, ZIO fibers, and Kotlin coroutines run the **same logical request**, each implemented idiomatically, with both a blocking and (for `Future`, ZIO, coroutines) a non-blocking wait on the dependency. The five implementations are not a full factorial design; differences are attributed to the model only where the scenario isolates one factor.
 
 2. **Bottleneck-shift scenarios.** A parameter matrix (thread pool size × dependency concurrency limit × in-flight load) targets the transition from thread-limited to dependency-limited regimes—beyond single-point “who is faster” benchmarks.
 
@@ -93,20 +95,20 @@ This work does **not** aim to discover a new concurrency primitive. Its contribu
 
 ## 5. Goal of the Thesis
 
-**Goal:** To compare the five concurrency models **against the property list** and to show **where to bound parallelism** and how **cancellation** behaves.
+**Goal:** To determine the **advantages, limitations, and boundaries of applicability** of the five concurrency models against the property list, and to derive recommendations for choosing a model for a JVM backend service.
 
 **Tasks:**
 
 1. Document the property list and the five models.
 2. Build a benchmark with a **stub external service** (response delay, concurrency limit, occupied-slot accounting).
-3. Run scenarios: CPU-only; I/O **below** and **above** the external limit; composite (parallel outbound) request; cancellation.
+3. Run scenarios: CPU-only; blocking I/O; non-blocking I/O; mixed CPU + I/O; limited dependency; overload (open-loop); fan-out; cancellation.
 4. Produce a summary table and architecture recommendations.
 
 **Object of study:** JVM backend services with parallel request processing.
 
-**Subject of study:** Differences among concurrency models **on the property list**, for **one fixed request structure**.
+**Subject of study:** Differences among concurrency models **on the property list**, for **one fixed logical request structure**.
 
-**Research question (aligned with the thesis text):** How does the choice of concurrency model affect service limits and **where in the architecture** to set bounds on parallel processing?
+**Research question (aligned with the thesis text):** What are the trade-offs between JVM concurrency models, and under which workload characteristics and architectural requirements is each model preferable for backend services?
 
 **Expected result:** The property list; key scenario results for all five models; a comparative table; recommendations; explicit applicability boundaries.
 
