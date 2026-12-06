@@ -1,17 +1,11 @@
-plugins {
-    application
-}
-
-repositories {
-    mavenCentral()
-}
-
-java {
-    toolchain {
-        languageVersion.set(JavaLanguageVersion.of(21))
+subprojects {
+    repositories {
+        mavenCentral()
     }
-}
 
-application {
-    mainClass.set("university.innopolis.thesis.benchmark.Main")
+    plugins.withId("java") {
+        tasks.withType<JavaCompile>().configureEach {
+            options.release.set(21)
+        }
+    }
 }

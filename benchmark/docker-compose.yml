@@ -1,0 +1,13 @@
+services:
+  dashboard:
+    build: .
+    entrypoint: ["java", "-XX:MaxRAMPercentage=75.0", "-cp", "/app/lib/*", "com.innopolis.thesis.benchmark.dashboard.DashboardMain"]
+    ports:
+      - "8080:8080"
+    environment:
+      BENCH_RESULTS: /results
+    volumes:
+      - ./results:/results
+    cpus: "4"
+    mem_limit: 2g
+    memswap_limit: 2g
