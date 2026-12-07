@@ -8,6 +8,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -39,6 +41,65 @@ class MeterTest {
         assertEquals(0, result.failed());
         assertEquals(2, result.maxOccupiedSlots());
         assertThroughputNear(result, 2.0 * 1000 / DELAY_MS);
+    }
+
+    @Test
+    void latencyIncludesExecutorQueueing() throws Exception {
+        StubExternalService stub = new StubExternalService(Duration.ofMillis(DELAY_MS).toNanos(), 16);
+        Workload workload = new Workload(100, 1, stub);
+        Meter.RunConfig config = new Meter.RunConfig(
+                "queue", 1, 16, DELAY_MS, 4, DURATION, null, Duration.ZERO);
+
+        try (ConcurrencyModel model = new FixedPoolModel(1)) {
+            Meter.RunResult result = new Meter(stub).measure(model, config, workload, null);
+            assertTrue(result.p99LatencyNanos() > Duration.ofMillis(DELAY_MS + 5).toNanos(),
+                    "p99 should include time spent waiting in the executor queue");
+        }
+    }
+
+    @Test
+    void fanoutRunsCallsInParallel() throws Exception {
+        StubExternalService stub = new StubExternalService(Duration.ofMillis(DELAY_MS).toNanos(), 16);
+        Workload workload = new Workload(100, 4, stub, true, 0L);
+        Meter.RunConfig config = new Meter.RunConfig(
+                "fanout", 4, 16, DELAY_MS, 4, true, 0, 1,
+                Duration.ofSeconds(1), null, Duration.ZERO);
+
+        try (ConcurrencyModel model = new FixedPoolModel(4)) {
+            Meter.RunResult result = new Meter(stub).measure(model, config, workload, null);
+            assertEquals(0, result.failed());
+            assertEquals(0, result.timedOut());
+            assertTrue(result.p50LatencyNanos() >= Duration.ofMillis(DELAY_MS).toNanos());
+            assertTrue(result.p50LatencyNanos() < Duration.ofMillis(DELAY_MS * 2L).toNanos(),
+                    "fan-out should not serialize four calls");
+        } finally {
+            stub.close();
+        }
+    }
+
+    @Test
+    void timeoutIsCountedAndCancelledCallsReleaseSlots() throws Exception {
+        StubExternalService stub = new StubExternalService(Duration.ofMillis(50).toNanos(), 4);
+        Workload workload = new Workload(100, 4, stub, true, Duration.ofMillis(10).toNanos());
+        Meter.RunConfig config = new Meter.RunConfig(
+                "cancel", 4, 4, 50, 4, true, 10, 4,
+                Duration.ofMillis(250), null, Duration.ZERO);
+
+        try (ConcurrencyModel model = new FixedPoolModel(4)) {
+            Meter.RunResult result = new Meter(stub).measure(model, config, workload, null);
+            assertEquals(0, result.completed());
+            assertEquals(0, result.failed());
+            assertTrue(result.timedOut() > 0);
+            assertTrue(result.slotsAfterCancel() <= 4);
+
+            long waitUntil = System.nanoTime() + Duration.ofSeconds(1).toNanos();
+            while (stub.occupiedSlots() != 0 && System.nanoTime() < waitUntil) {
+                Thread.sleep(5);
+            }
+            assertEquals(0, stub.occupiedSlots(), "cancelled calls must release stub slots");
+        } finally {
+            stub.close();
+        }
     }
 
     @Test
@@ -94,7 +155,7 @@ class MeterTest {
             while (System.nanoTime() < deadlineNanos) {
                 long start = System.nanoTime();
                 try {
-                    CpuWork.run(workload.computeIterations());
+                    CpuWork.run(workload.computeIterations(), buffer);
                     long waited = workload.external().call();
                     buffer.recordSuccess(System.nanoTime() - start, waited);
                 } catch (InterruptedException ex) {
@@ -108,6 +169,31 @@ class MeterTest {
 
         @Override
         public void close() {
+        }
+    }
+
+    private static final class FixedPoolModel implements ConcurrencyModel {
+
+        private final ExecutorService executor;
+
+        private FixedPoolModel(int poolSize) {
+            this.executor = Executors.newFixedThreadPool(poolSize);
+        }
+
+        @Override
+        public String name() {
+            return "fixed-pool-test";
+        }
+
+        @Override
+        public void run(int workers, long deadlineNanos, Workload workload, ResultSink sink)
+                throws InterruptedException {
+            BlockingWorkers.run(executor, workers, deadlineNanos, workload, sink);
+        }
+
+        @Override
+        public void close() {
+            executor.shutdownNow();
         }
     }
 }
