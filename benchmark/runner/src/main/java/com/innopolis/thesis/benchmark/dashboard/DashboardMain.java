@@ -27,7 +27,7 @@ public final class DashboardMain {
             "platform", "virtual", "scala-future", "zio", "kotlin"
     );
     private static final List<String> SCENARIOS = List.of(
-            "cpu", "io-below", "io-pool-bound", "io-stub-bound"
+            "cpu", "io-below", "io-nonblocking", "io-pool-bound", "io-stub-bound"
     );
     private static final int MAX_HISTORY = 200;
 

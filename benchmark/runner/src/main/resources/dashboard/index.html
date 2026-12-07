@@ -78,6 +78,7 @@
         <select name="scenario">
           <option value="io-pool-bound">Маленький пул, большой лимит сервиса</option>
           <option value="io-stub-bound">Упор в лимит сервиса</option>
+          <option value="io-nonblocking">Неблокирующее ожидание</option>
           <option value="io-below">Нагрузка ниже лимитов</option>
           <option value="cpu">Только вычисления</option>
         </select>
@@ -149,7 +150,8 @@ function renderHistory(runs) {
     "cpu": "Только вычисления",
     "io-below": "Нагрузка ниже лимитов",
     "io-pool-bound": "Маленький пул, большой лимит сервиса",
-    "io-stub-bound": "Упор в лимит сервиса"
+    "io-stub-bound": "Упор в лимит сервиса",
+    "io-nonblocking": "Неблокирующее ожидание"
   };
   const latest = new Map();
   (runs || []).forEach(run => {
