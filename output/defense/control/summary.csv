@@ -1,0 +1,13 @@
+model,pool_size,metric,n,min,median,max
+platform,4,throughput_rps,6,68.64,70.895,74.61
+platform,4,p99_ms,6,862.87,919.915,941.43
+platform,4,max_occupied_slots,6,4.0,4.0,4.0
+platform,4,avg_platform_threads,6,25.0,25.0,25.0
+platform,64,throughput_rps,6,1089.23,1137.995,1172.95
+platform,64,p99_ms,6,55.85,58.295,60.75
+platform,64,max_occupied_slots,6,64.0,64.0,64.0
+platform,64,avg_platform_threads,6,85.0,85.0,85.0
+virtual,0,throughput_rps,6,1091.54,1115.385,1186.57
+virtual,0,p99_ms,6,55.66,60.55,61.73
+virtual,0,max_occupied_slots,6,64.0,64.0,64.0
+virtual,0,avg_platform_threads,6,22.0,22.0,22.0

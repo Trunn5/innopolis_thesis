@@ -1,0 +1,129 @@
+{
+  "run": "control-20261214T233631Z",
+  "order": [
+    [
+      [
+        "platform",
+        4
+      ],
+      [
+        "platform",
+        64
+      ],
+      [
+        "virtual",
+        0
+      ]
+    ],
+    [
+      [
+        "platform",
+        4
+      ],
+      [
+        "virtual",
+        0
+      ],
+      [
+        "platform",
+        64
+      ]
+    ],
+    [
+      [
+        "platform",
+        64
+      ],
+      [
+        "platform",
+        4
+      ],
+      [
+        "virtual",
+        0
+      ]
+    ],
+    [
+      [
+        "platform",
+        64
+      ],
+      [
+        "virtual",
+        0
+      ],
+      [
+        "platform",
+        4
+      ]
+    ],
+    [
+      [
+        "virtual",
+        0
+      ],
+      [
+        "platform",
+        4
+      ],
+      [
+        "platform",
+        64
+      ]
+    ],
+    [
+      [
+        "virtual",
+        0
+      ],
+      [
+        "platform",
+        64
+      ],
+      [
+        "platform",
+        4
+      ]
+    ]
+  ],
+  "fixed": [
+    "--scenario",
+    "custom",
+    "--in-flight",
+    "64",
+    "--external-limit",
+    "128",
+    "--external-delay-ms",
+    "50",
+    "--external-calls",
+    "1",
+    "--compute-iterations",
+    "100",
+    "--warmup-sec",
+    "1",
+    "--duration-sec",
+    "2"
+  ],
+  "sha256": {
+    "runner/build/install/benchmark/bin/benchmark": "aa8e3efd1946cc70a9b45b78005864ef2c644e35059dd52bbbac6a4c34801e39",
+    "runner/build/install/benchmark/lib/annotations-23.0.0.jar": "7b0f19724082cbfcbc66e5abea2b9bc92cf08a1ea11e191933ed43801eb3cd05",
+    "runner/build/install/benchmark/lib/harness.jar": "10fe28f4df458776fec83b1655b894de8258ab192b329db12fe27b90f1f3cada",
+    "runner/build/install/benchmark/lib/izumi-reflect-thirdparty-boopickle-shaded_3-3.0.1.jar": "a33ea87d3658c790fe24ecf1094cb70c01f5a751bd2d69b0fb479e365704152f",
+    "runner/build/install/benchmark/lib/izumi-reflect_3-3.0.1.jar": "35df9708e1810e6ceaf7cbf915f0b5318f97db6b7541cec05bdd9dbb880c8298",
+    "runner/build/install/benchmark/lib/kotlin-coroutines.jar": "be9cf4387a2ea69953e5afc19634712e90b6b31882d2b3f08032e90ef7b53f26",
+    "runner/build/install/benchmark/lib/kotlin-stdlib-2.0.21.jar": "f31cc53f105a7e48c093683bbd5437561d1233920513774b470805641bedbc09",
+    "runner/build/install/benchmark/lib/kotlinx-coroutines-core-jvm-1.9.0.jar": "ad89c2892235e670f222d819cb3d81188143cb19a05b59df9889ae4269f5c70a",
+    "runner/build/install/benchmark/lib/platform.jar": "f089a5db967c6e5499762d97f26042c60fc959836eb86f7f8d9b30a15676ea8b",
+    "runner/build/install/benchmark/lib/runner.jar": "7b3d57dbb3f501a5b18dbf03230add24593d022b8a77d1c66c9a4acdfaf8bfae",
+    "runner/build/install/benchmark/lib/scala-future.jar": "66bce00c465a7288570fc8ca3c68acf114b532577af71c6d4b893f9bc63ece2e",
+    "runner/build/install/benchmark/lib/scala-library-2.13.15.jar": "8e4dbc3becf70d59c787118f6ad06fab6790136a0699cd6412bc9da3d336944e",
+    "runner/build/install/benchmark/lib/scala3-library_3-3.3.5.jar": "26163f54674adb4c3e2151155f7f6f17095a0be10ebfb884ee8cdca98adca248",
+    "runner/build/install/benchmark/lib/virtual.jar": "1abde68de209350b6ea8ae6b68734e82af84de848a1d2213721267ba0471fc25",
+    "runner/build/install/benchmark/lib/zio-internal-macros_3-2.1.16.jar": "7209b57d66dc58c81d48e437d7b25d034cffb9620cb790f8215c7c1ed777fcd1",
+    "runner/build/install/benchmark/lib/zio-stacktracer_3-2.1.16.jar": "b379acda92857e4e691c580e8042b7ffd895aded1eacfa67f9e3a99f1616d3e9",
+    "runner/build/install/benchmark/lib/zio.jar": "17f050e5703369ab77156da9d9d6c939c86dc3943f1809b6edb2dd80557d23cb",
+    "runner/build/install/benchmark/lib/zio_3-2.1.16.jar": "f738c63745f9a2d268ec9a73e7a49d9cc5cf9c654f2e96db7cbb1d714a163043",
+    "scripts/worker_control.py": "8c57a368d2e92fb8b19e624d9ec92fd478b0c71d5ef97340f69ebad31af136e1"
+  },
+  "git": "087caea-dirty"
+}
