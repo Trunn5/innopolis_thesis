@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="535" viewBox="0 0 1160 535" font-family="Helvetica Neue,Arial,sans-serif"><rect width="100%" height="100%" fill="white"/>
+<text x="35" y="39" text-anchor="start" font-weight="700" font-size="27" fill="#183952">Как размер пула влияет на скорость и ожидание</text>
+<text x="35" y="70" text-anchor="start" font-weight="400" font-size="17" fill="#183952">Java Platform Threads, 64 клиента, 50 мс на вызов. Каждая точка показывает медиану пяти прогонов.</text>
+<path d="M35,101 L67,101" stroke="#b04b13" stroke-width="4"/>
+<text x="77" y="107" text-anchor="start" font-weight="600" font-size="18" fill="#b04b13">8 слотов сервиса</text>
+<path d="M315,101 L347,101" stroke="#12665e" stroke-width="4"/>
+<text x="357" y="107" text-anchor="start" font-weight="600" font-size="18" fill="#12665e">128 слотов сервиса</text>
+<text x="80" y="155" text-anchor="start" font-weight="600" font-size="21" fill="#183952">Завершённые запросы в секунду</text>
+<path d="M80,431.0 L521.5999999999999,431.0" stroke="#d9e3eb" stroke-width="1"/>
+<text x="70" y="436.0" text-anchor="end" font-weight="400" font-size="15" fill="#183952">0</text>
+<path d="M80,371.0 L521.5999999999999,371.0" stroke="#d9e3eb" stroke-width="1"/>
+<text x="70" y="376.0" text-anchor="end" font-weight="400" font-size="15" fill="#183952">300</text>
+<path d="M80,311.0 L521.5999999999999,311.0" stroke="#d9e3eb" stroke-width="1"/>
+<text x="70" y="316.0" text-anchor="end" font-weight="400" font-size="15" fill="#183952">600</text>
+<path d="M80,251.0 L521.5999999999999,251.0" stroke="#d9e3eb" stroke-width="1"/>
+<text x="70" y="256.0" text-anchor="end" font-weight="400" font-size="15" fill="#183952">900</text>
+<path d="M80,191.0 L521.5999999999999,191.0" stroke="#d9e3eb" stroke-width="1"/>
+<text x="70" y="196.0" text-anchor="end" font-weight="400" font-size="15" fill="#183952">1200</text>
+<text x="98.4" y="453" text-anchor="middle" font-weight="400" font-size="14" fill="#183952">4</text>
+<text x="116.8" y="453" text-anchor="middle" font-weight="400" font-size="14" fill="#183952">8</text>
+<text x="153.6" y="453" text-anchor="middle" font-weight="400" font-size="14" fill="#183952">16</text>
+<text x="227.2" y="453" text-anchor="middle" font-weight="400" font-size="14" fill="#183952">32</text>
+<text x="374.4" y="453" text-anchor="middle" font-weight="400" font-size="14" fill="#183952">64</text>
+<text x="521.5999999999999" y="453" text-anchor="middle" font-weight="400" font-size="14" fill="#183952">96</text>
+<text x="298" y="484" text-anchor="middle" font-weight="400" font-size="16" fill="#183952">Рабочие потоки в пуле</text>
+<path d="M98.4,416.218 L116.8,401.496" stroke="#12665e" stroke-width="3"/>
+<path d="M116.8,401.496 L153.6,371.688" stroke="#12665e" stroke-width="3"/>
+<path d="M153.6,371.688 L227.2,312.54200000000003" stroke="#12665e" stroke-width="3"/>
+<path d="M227.2,312.54200000000003 L374.4,196.22199999999998" stroke="#12665e" stroke-width="3"/>
+<path d="M374.4,196.22199999999998 L521.5999999999999,195.07199999999997" stroke="#12665e" stroke-width="3"/>
+<circle cx="98.4" cy="416.218" r="5" fill="#12665e" stroke="white" stroke-width="1"/>
+<circle cx="116.8" cy="401.496" r="5" fill="#12665e" stroke="white" stroke-width="1"/>
+<circle cx="153.6" cy="371.688" r="5" fill="#12665e" stroke="white" stroke-width="1"/>
+<circle cx="227.2" cy="312.54200000000003" r="5" fill="#12665e" stroke="white" stroke-width="1"/>
+<circle cx="374.4" cy="196.22199999999998" r="5" fill="#12665e" stroke="white" stroke-width="1"/>
+<circle cx="521.5999999999999" cy="195.07199999999997" r="5" fill="#12665e" stroke="white" stroke-width="1"/>
+<path d="M98.4,416.238 L116.8,401.386" stroke="#b04b13" stroke-width="3"/>
+<path d="M116.8,401.386 L153.6,401.5" stroke="#b04b13" stroke-width="3"/>
+<path d="M153.6,401.5 L227.2,401.594" stroke="#b04b13" stroke-width="3"/>
+<path d="M227.2,401.594 L374.4,401.494" stroke="#b04b13" stroke-width="3"/>
+<path d="M374.4,401.494 L521.5999999999999,401.432" stroke="#b04b13" stroke-width="3"/>
+<circle cx="98.4" cy="416.238" r="3.5" fill="#b04b13" stroke="white" stroke-width="1"/>
+<circle cx="116.8" cy="401.386" r="3.5" fill="#b04b13" stroke="white" stroke-width="1"/>
+<circle cx="153.6" cy="401.5" r="3.5" fill="#b04b13" stroke="white" stroke-width="1"/>
+<circle cx="227.2" cy="401.594" r="3.5" fill="#b04b13" stroke="white" stroke-width="1"/>
+<circle cx="374.4" cy="401.494" r="3.5" fill="#b04b13" stroke="white" stroke-width="1"/>
+<circle cx="521.5999999999999" cy="401.432" r="3.5" fill="#b04b13" stroke="white" stroke-width="1"/>
+<text x="656" y="155" text-anchor="start" font-weight="600" font-size="21" fill="#183952">Ожидание разрешения, мс</text>
+<path d="M656,431.0 L1097.6,431.0" stroke="#d9e3eb" stroke-width="1"/>
+<text x="646" y="436.0" text-anchor="end" font-weight="400" font-size="15" fill="#183952">0</text>
+<path d="M656,371.0 L1097.6,371.0" stroke="#d9e3eb" stroke-width="1"/>
+<text x="646" y="376.0" text-anchor="end" font-weight="400" font-size="15" fill="#183952">100</text>
+<path d="M656,311.0 L1097.6,311.0" stroke="#d9e3eb" stroke-width="1"/>
+<text x="646" y="316.0" text-anchor="end" font-weight="400" font-size="15" fill="#183952">200</text>
+<path d="M656,251.0 L1097.6,251.0" stroke="#d9e3eb" stroke-width="1"/>
+<text x="646" y="256.0" text-anchor="end" font-weight="400" font-size="15" fill="#183952">300</text>
+<path d="M656,191.0 L1097.6,191.0" stroke="#d9e3eb" stroke-width="1"/>
+<text x="646" y="196.0" text-anchor="end" font-weight="400" font-size="15" fill="#183952">400</text>
+<text x="674.4" y="453" text-anchor="middle" font-weight="400" font-size="14" fill="#183952">4</text>
+<text x="692.8" y="453" text-anchor="middle" font-weight="400" font-size="14" fill="#183952">8</text>
+<text x="729.6" y="453" text-anchor="middle" font-weight="400" font-size="14" fill="#183952">16</text>
+<text x="803.2" y="453" text-anchor="middle" font-weight="400" font-size="14" fill="#183952">32</text>
+<text x="950.4" y="453" text-anchor="middle" font-weight="400" font-size="14" fill="#183952">64</text>
+<text x="1097.6" y="453" text-anchor="middle" font-weight="400" font-size="14" fill="#183952">96</text>
+<text x="874" y="484" text-anchor="middle" font-weight="400" font-size="16" fill="#183952">Рабочие потоки в пуле</text>
+<path d="M674.4,431.0 L692.8,431.0" stroke="#12665e" stroke-width="3"/>
+<path d="M692.8,431.0 L729.6,431.0" stroke="#12665e" stroke-width="3"/>
+<path d="M729.6,431.0 L803.2,431.0" stroke="#12665e" stroke-width="3"/>
+<path d="M803.2,431.0 L950.4,431.0" stroke="#12665e" stroke-width="3"/>
+<path d="M950.4,431.0 L1097.6,431.0" stroke="#12665e" stroke-width="3"/>
+<circle cx="674.4" cy="431.0" r="5" fill="#12665e" stroke="white" stroke-width="1"/>
+<circle cx="692.8" cy="431.0" r="5" fill="#12665e" stroke="white" stroke-width="1"/>
+<circle cx="729.6" cy="431.0" r="5" fill="#12665e" stroke="white" stroke-width="1"/>
+<circle cx="803.2" cy="431.0" r="5" fill="#12665e" stroke="white" stroke-width="1"/>
+<circle cx="950.4" cy="431.0" r="5" fill="#12665e" stroke="white" stroke-width="1"/>
+<circle cx="1097.6" cy="431.0" r="5" fill="#12665e" stroke="white" stroke-width="1"/>
+<path d="M674.4,430.994 L692.8,431.0" stroke="#b04b13" stroke-width="3"/>
+<path d="M692.8,431.0 L729.6,399.374" stroke="#b04b13" stroke-width="3"/>
+<path d="M729.6,399.374 L803.2,338.294" stroke="#b04b13" stroke-width="3"/>
+<path d="M803.2,338.294 L950.4,224.942" stroke="#b04b13" stroke-width="3"/>
+<path d="M950.4,224.942 L1097.6,225.308" stroke="#b04b13" stroke-width="3"/>
+<circle cx="674.4" cy="430.994" r="3.5" fill="#b04b13" stroke="white" stroke-width="1"/>
+<circle cx="692.8" cy="431.0" r="3.5" fill="#b04b13" stroke="white" stroke-width="1"/>
+<circle cx="729.6" cy="399.374" r="3.5" fill="#b04b13" stroke="white" stroke-width="1"/>
+<circle cx="803.2" cy="338.294" r="3.5" fill="#b04b13" stroke="white" stroke-width="1"/>
+<circle cx="950.4" cy="224.942" r="3.5" fill="#b04b13" stroke="white" stroke-width="1"/>
+<circle cx="1097.6" cy="225.308" r="3.5" fill="#b04b13" stroke="white" stroke-width="1"/>
+<text x="35" y="518" text-anchor="start" font-weight="400" font-size="15" fill="#183952">Ожидание начинается при запросе разрешения. Время в очереди до назначения рабочего потока в него не входит.</text>
+</svg>
