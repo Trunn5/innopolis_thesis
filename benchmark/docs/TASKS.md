@@ -1,26 +1,26 @@
 # Чеклист
 
-`[x]` ставим только по выполненному критерию. Критерий проверяет **стенд**, а не исход эксперимента: гипотезы (сдвиг узкого места, освобождение слота) подтверждаются или опровергаются в S8–S11.
+`[x]` ставим только по выполненному критерию, `◐` — кодовый путь и smoke-проверка есть, но финальное evidence не закрыто. Критерий проверяет **стенд**, а не исход эксперимента: гипотезы (сдвиг узкого места, освобождение слота) подтверждаются или опровергаются в S8–S11.
 Все пять моделей подключаются к S6, чтобы раньше получить полноценное сравнение. Сценарии описаны в [EXPERIMENTS.md](EXPERIMENTS.md).
 
 | | Этап | Критерий | RQ |
 |---|---|---|---|
 | ✅ | v0: каркас, 2 модели, запуск | `./gradlew run --args="--model virtual --duration-sec 1"` печатает метрики | — |
 | ✅ | DESIGN.md + TASKS.md | документы в `benchmark/docs/` | — |
-| ☐ | **S1. Измеритель** — латентность от `arrivalNanos` (с очередью), per-worker CPU sink, прогрев, throughput по `elapsed`, p95 | throughput не зависит от номинальной длительности; прогрев не в метриках; при `workers=64, pool=8` очередь видна в p99 | RQ2, RQ3 |
-| ☐ | **S2. Стаб** — `StubExternalService`: слоты, пик, ожидание | тест: 32 вызова при `N=4` → пик 4; вызов ≥ `D`; `N<1` — ошибка | H1, H3, RQ5 |
-| ☐ | **S3. Сценарии `cpu`, `io-blocking` + CSV** | одна команда → строка CSV с параметрами, версиями и метриками | RQ1, RQ2 |
-| ☐ | **S4. Scala Future** — мультимодуль, `scala-future` | проходит чеклист эквивалентности; работает в `cpu`, `io-blocking` | RQ0 |
-| ☐ | **S5. ZIO** — `zio` | то же | RQ0 |
-| ☐ | **S6. Kotlin Coroutines** — `kotlin-coroutines` | то же; 5 моделей × 2 сценария одной командой | RQ0 |
-| ☐ | **S7. Неблокирующее ожидание** — `callAsync()`, колонка `wait_mode`, сценарий `io-nonblocking` | `scala-future`, `zio`, `kotlin-coroutines` работают в обоих режимах; в `nonblocking` `os_threads` не растёт с in-flight | Intro §1.4 |
-| ☐ | **S8. Первые сравнительные эксперименты** + семплер (потоки ОС, CPU, heap раз в 100 мс) | первые графики throughput/p99/heap для 5 моделей; заметки для обсуждения с научруком | RQ1, RQ2 |
-| ☐ | **S9. Ограниченная зависимость и перегрузка** — `limited-dep`, open-loop генератор, `overload`, goodput | goodput и p99 от offered rate для 5 моделей; прогноз `min(pool/t_req, N/D)` рядом с замером | RQ3, RQ5, H3 |
-| ☐ | **S10. Fan-out, ошибки, отмена** — `k` вызовов, таймаут, `timed_out`, `slots_after_cancel` | сценарии `fanout`, `cancel` запускаются для 5 моделей; занятость слотов после таймаута измеряется (значение — результат, не требование) | RQ4, H4 |
-| ☐ | **S11. Повторы и статистика** — R ≥ 5, медиана, разброс; Python: CSV → графики | все графики из EXPERIMENTS.md одной командой | все |
-| ☐ | **S12. Итог** — таблица «модель × свойство», рекомендации; графики подключены в LaTeX и Beamer; одна команда на чистой машине | таблица и графики воспроизводятся | RQ0 |
+| ✅ | **S1. Измеритель** — latency от `arrivalNanos`, per-worker CPU sink, прогрев, throughput по `elapsed`, p95/p99 | реализовано в CSV и проверено тестами; closed-loop throughput и tail latency измеряются отдельно | RQ2, RQ3 |
+| ✅ | **S2. Стаб** — `StubExternalService`: слоты, пик, ожидание | слоты, задержка и валидация лимита покрыты тестами и отражены в метриках | H1, H3, RQ5 |
+| ✅ | **S3. Сценарии `cpu`, `io-below` + CSV** | одна команда → raw-строки с параметрами, версиями и метриками | RQ1, RQ2 |
+| ✅ | **S4. Scala Future** — мультимодуль, `scala-future` | проходит общий контракт в CPU, blocking и nonblocking paths | RQ0 |
+| ✅ | **S5. ZIO** — `zio` | проходит общий контракт в CPU, blocking и nonblocking paths | RQ0 |
+| ✅ | **S6. Kotlin Coroutines** — `kotlin-coroutines` | проходит общий контракт; 5 моделей подключены к финальной матрице | RQ0 |
+| ◐ | **S7. Неблокирующее ожидание** — `callAsync()`, колонка `wait_mode`, сценарий `io-nonblocking` | adapters и smoke работают; финальная thread attribution не закрыта: `ThreadMXBean` смешивает model/runtime/stub threads | Intro §1.4 |
+| ✅ | **S8. Сравнительные эксперименты** | финальная матрица 5 × 5 × 5, validated raw CSV, summary и графики throughput/p99 | RQ1, RQ2 |
+| — | **S9. Open-loop overload** | вынесен за границы текущей ВКР; closed-loop данные не интерпретируются как offered-rate overload | — |
+| ◐ | **S10. Fan-out, ошибки, отмена** — `k` вызовов, таймаут, `timed_out`, `slots_after_cancel` | fan-out/timeout smoke работает и CSV помечает `wait_mode=fanout`; controlled child failure, quiescent release и release latency не измеряются | RQ4, H4 |
+| ✅ | **S11. Повторы и статистика** — R ≥ 5, медиана, IQR, bootstrap CI; Python: raw CSV → validated CSV → summary | финальные matrix/edge прогоны выполнены с provenance и полным покрытием ячеек | все |
+| ✅ | **S12. Итог** — таблица «модель × свойство», рекомендации; графики подключены в LaTeX и talk | полный PDF и 18-слайдовая колода собраны и визуально проверены; ограничения явно указаны | RQ0 |
 
-Ближайший этап — **S1**.
+Release gate — **S11 + provenance + synchronized thesis package** закрыт финальными прогонами и аудитом. S9 явно исключён из scope. S7/S10 остаются ограниченными: `ThreadMXBean` не является чистой атрибуцией model workers, а `slots_after_cancel` не является доказательством quiescent release.
 
 ## Что исправлено относительно прошлой версии
 

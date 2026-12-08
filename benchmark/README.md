@@ -7,9 +7,9 @@
 |---|---|
 | `platform` | фиксированный пул обычных потоков, блокирующий вызов |
 | `virtual` | виртуальный поток на воркера, тот же блокирующий вызов |
-| `scala-future` | `Future` на фиксированном пуле; `call()` блокирует поток пула |
-| `zio` | файберы на фиксированном пуле; `ZIO.attempt`, без отдельного blocking-пула |
-| `kotlin-coroutines` | корутины на фиксированном dispatcher; `call()` блокирует поток dispatcher |
+| `scala-future` | `Future` на фиксированном пуле; режим `nonblocking` ждёт `callAsync()` без блокировки пула |
+| `zio` | файберы на фиксированном пуле; режим `nonblocking` ждёт `callAsync()` без блокировки пула |
+| `kotlin-coroutines` | корутины на фиксированном dispatcher; режим `nonblocking` ждёт `callAsync()` без блокировки dispatcher |
 
 CPU-цикл один на всех: `CpuWork`. Stub один: семафор и `sleep`.
 
@@ -31,14 +31,47 @@ export JAVA_HOME=/opt/homebrew/opt/openjdk@21   # если java не в PATH
 ```
 
 `--model`: `platform`, `virtual`, `scala-future`, `zio`, `kotlin`.
-`--scenario`: `cpu`, `io-below`, `io-pool-bound`, `io-stub-bound`, `custom`.
+`--scenario`: `cpu`, `io-below`, `io-nonblocking`, `io-pool-bound`, `io-stub-bound`, `fanout`, `cancel`, `custom`.
+Для `io-nonblocking` модели Scala Future, ZIO и Kotlin Coroutines используют
+неблокирующее ожидание cancellable async handle; `virtual` запускается как
+референс, а `platform` — с тем же общим контрактом.
 Явный флаг перекрывает значение сценария. У `virtual` в CSV `pool_size=0`: пула нет.
 
-`run-matrix.sh` пишет `results/matrix.csv` и генерирует PNG-графики в
-`results/graphs/`. Длительность одного прогона — `DURATION_SEC` (по умолчанию 5).
-Для измерений диплома используйте `REPEATS=5`: генератор усредняет повторные
-строки для каждой пары «модель-сценарий». Для быстрой проверки оставьте
-значение по умолчанию `REPEATS=1`.
+Для отдельной проверки композиции и отмены можно запустить edge-матрицу:
+
+```bash
+./run-edge-cases.sh
+```
+
+Она пишет raw `results/edge-cases.csv`, validated `results/edge-cases.validated.csv`
+и агрегат `results/edge-cases.summary.csv`. В `fanout` четыре вызова stub
+запускаются параллельно; в `cancel` четыре вызова работают с таймаутом 15 мс
+при задержке 50 мс. CSV содержит `timed_out` и `slots_after_cancel`; последняя
+метрика фиксирует наблюдение в момент распространения отмены и не доказывает
+освобождение слота после quiescence.
+
+`run-matrix.sh` пишет raw evidence в `results/matrix.csv`, provenance в
+`results/matrix-manifest.json`, проверенную копию в
+`results/matrix.validated.csv` и агрегаты в `results/matrix.summary.csv`.
+PNG-графики в `results/graphs/` строятся только из summary: столбец — медиана,
+усики — 95% bootstrap CI для медианы. Длительность одного прогона —
+`DURATION_SEC` (по умолчанию 5), число повторов — `REPEATS` (по умолчанию 5).
+`REPEATS=1` разрешён только для exploratory smoke-test и явно помечается как
+нефинальный; он не является evidence для выводов диплома.
+
+Проверка и агрегация выполняются стандартным Python-скриптом
+`scripts/evidence.py`. Он строго проверяет CSV-схему, provenance, дубликаты и
+полную матрицу model × scenario × repeat. В summary для каждой метрики
+сохраняются median, IQR и 95% bootstrap CI. Для edge-сценариев используется
+тот же pipeline: `edge-cases.csv`, `edge-cases.validated.csv` и
+`edge-cases.summary.csv`.
+
+Для изолированного smoke-test можно задать `RESULTS_DIR=/tmp/benchmark-results`;
+это не меняет формат и порядок проверки.
+
+Текущая ВКР использует только closed-loop capacity scenarios. Open-loop
+overload, offered-rate goodput, CPU/heap profiling и quiescent cancellation
+release вынесены за границы выводов.
 
 ## Контейнер
 

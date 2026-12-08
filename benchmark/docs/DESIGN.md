@@ -88,17 +88,17 @@ Main (--model, --workers, ...)
 
 1. **Очередь executor'а не в латентности.** Отметка времени ставится внутри задачи. При `workers=64, pool=8` p99 занижен — а RQ3 смотрит именно на p99. Чинить в S1/S3.
 2. **False sharing.** Все workers пишут в один `static volatile sink`. На CPU-сценарии это чужой конфликт кэша, а не накладные расходы модели. Чинить в S1.
-3. **Нет fan-out, отмены, учёта слотов** — RQ4 и H4 пока не измеряются (S5, S6).
+3. **Fan-out, отмена и слоты** — теперь реализованы в сценариях `fanout` и `cancel`; `slots_after_cancel` фиксирует occupancy в момент распространения отмены, а не время окончательного освобождения.
 
 Правило: не реализовано — RQ в тексте диплома помечен «не измерен».
 
-## Целевая архитектура (v1)
+## Фактическая архитектура и оставшийся план (v1)
 
 Контракт v0 `ConcurrencyModel.run(workers, deadline, workload)` с единым блокирующим `Workload` не даёт честно сравнить асинхронные модели: в нём нет неблокирующего ожидания, а генератор нагрузки сидит внутри модели. Поэтому в v1 меняются четыре вещи.
 
 1. **Генерация нагрузки отделена от обработки.** `LoadGenerator` (closed-loop: `workers` в цикле; open-loop: фиксированная частота `rate`) выдаёт запросы с отметкой `arrivalNanos`. Модель только обрабатывает запрос и сообщает о завершении. Один и тот же генератор работает для всех пяти моделей.
 2. **Одна логическая спецификация — идиоматичная реализация.** `RequestSpec` описывает запрос: `cpu-iterations`, `k` вызовов стаба, таймаут. Каждая модель реализует её своими средствами: блокирующий код, `Future`-композиция, `ZIO.foreachPar` + `timeout`, `coroutineScope` + `withTimeout`. Чеклист эквивалентности — в [EXPERIMENTS.md](EXPERIMENTS.md).
-3. **Два режима ожидания стаба.** `ExternalService` имеет блокирующий вызов (`call()`: семафор + `sleep`) и неблокирующий (`callAsync()`: async-семафор + `ScheduledExecutorService`, возвращает `CompletableFuture`). Колонка `wait_mode = blocking | nonblocking`. Неблокирующий режим — для `scala-future`, `zio`, `kotlin-coroutines`.
+3. **Режимы ожидания и композиции стаба.** `ExternalService` имеет блокирующий вызов (`call()`: семафор + `sleep`) и cancellable async handle (`callAsync()`: задача на executor-е stub с `CompletableFuture`). Для sequential paths `wait_mode = blocking | nonblocking`; fan-out получает `wait_mode=fanout`, потому что все adapters используют async handle, но model-side waiting differs. В `nonblocking` worker модели ждёт completion без занятия своего пула; это не утверждение о настоящем event loop внешнего сервиса.
 4. **Латентность от поступления.** `latency = finish − arrivalNanos`, то есть время в очереди executor'а входит в замер. Это закрывает пункт 1 из «Без чего цифрам нельзя верить».
 
 Новые метрики (в CSV, одна строка на прогон):
@@ -112,10 +112,19 @@ Main (--model, --workers, ...)
 | heap_used | `MemoryMXBean`, семплер; пик и среднее |
 | os_threads | `ThreadMXBean.getThreadCount`, семплер |
 | slots_peak, slot_wait | счётчики стаба |
-| slots_after_cancel | занятые слоты через Δ после таймаута |
+| slots_after_cancel | максимальная занятость слотов в момент распространения отмены |
 
 Чего в v1 **нет**: HTTP-сервера, настоящей БД, Kafka и прочей инфраструктуры. Зависимость — in-process стаб.
 
 ## Дальше
 
 Порядок работ — [TASKS.md](TASKS.md). Код разошёлся с документом — правим оба в одном коммите.
+## Evidence pipeline
+
+Raw CSV является первичным артефактом и содержит одну строку на
+`run_id × repeat_id × model × scenario`. Скрипт `scripts/evidence.py` строго
+проверяет схему, provenance, дубликаты и полный набор ожидаемых ячеек. Затем он
+создаёт validated raw CSV и summary CSV с median, IQR и 95% bootstrap CI для
+каждой метрики. `GraphMain` принимает summary и validated raw CSV как guard
+provenance, затем рисует error bars из CI; R=1 допускается лишь для exploratory
+smoke-test.
