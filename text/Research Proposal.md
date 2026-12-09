@@ -20,19 +20,19 @@ All experiments use **one and the same request logic**: CPU work; waiting on a *
 4. **ZIO** fibers on a small worker pool.
 5. **Kotlin coroutines** with a dispatcher over threads.
 
-Public work often reports throughput for one scenario. Teams also need **limits**, **overload behavior**, and **cancellation** (whether occupied dependency slots are released). Many benchmarks **confound** scheduling substrate (platform vs. virtual threads) and abstraction (blocking vs. fiber/coroutine runtime).
+Public work often reports throughput for one scenario. Teams also need **limits**, **tail latency**, and **cancellation** (whether a timeout reaches child calls). Many benchmarks **confound** scheduling substrate (platform vs. virtual threads) and abstraction (blocking vs. fiber/coroutine runtime).
 
-**Research problem.** A team building a JVM backend has no systematic basis for **choosing** among the five models. Public comparisons cover two or three models on one or two workloads and report throughput; they do not say under which workload characteristics (CPU vs. I/O, blocking vs. non-blocking clients, capped dependencies, overload, fan-out with cancellation) each model keeps its advantage, and where it loses it. The thesis describes how the five models differ on a **property list** that matters for backend design—not only speed and resource use, but first bottleneck, overload, and cancellation—and turns the differences into boundaries of applicability.
+**Research problem.** A team building a JVM backend has no systematic basis for **choosing** among the five models. Public comparisons cover two or three models on one or two workloads and report throughput; they do not say under which workload characteristics (CPU vs. I/O, blocking vs. non-blocking clients, capped dependencies, and fan-out with cancellation) each model keeps its advantage, and where it loses it. The thesis describes how the five models differ on a **property list** that matters for backend design: first bottleneck, tail latency, waiting semantics, and cancellation. The recommendations are bounded by the closed-loop, single-JVM experiment.
 
 **Property list for comparison:**
 
-- **Resources and limits:** first limiting resource (thread pool vs. external cap vs. runtime workers); OS thread count; memory/CPU overhead at equal load; sustainable in-flight request count before quality drops.
-- **Behavior under load:** throughput; typical and tail latency (p95/p99); overload when offered concurrency exceeds a limit (queues, where acceptance slows).
-- **Cancellation and request lifetime:** whether cancel reaches parallel outbound calls; whether occupied external slots are released; structured vs. manual fan-out scope.
+- **Resources and limits:** first limiting resource (model worker pool vs. external cap); JVM-wide platform-thread observations; CPU/heap overhead and sustainable-capacity curves are outside the measured scope.
+- **Behavior under load:** throughput and typical/tail latency (p95/p99) at fixed in-flight concurrency; capacity measurements are kept distinct from open-loop overload.
+- **Cancellation and request lifetime:** whether timeout reaches parallel outbound handles and what the immediate occupied-slot snapshot shows; post-quiescence release is not measured.
 - **Waiting on external services:** blocking wait vs. explicit non-blocking wait (e.g. ZIO); risk of blocking an async runtime’s worker pool.
 - **Errors and engineering:** behavior when one of several parallel calls fails; where parallelism limits are configured; effort to implement the same logic on all five models.
 
-**Measured vs. discussed.** Experiments primarily cover first exhausted resource, throughput, tail latency, overload, cancellation and slot occupancy, and OS thread count. Other property rows are covered in Chapters 1–2 and in the final table with labels *measured / literature / not in scope*.
+**Measured vs. discussed.** Experiments cover throughput, tail latency, platform-thread observations, occupied slots, and timeout propagation in a closed-loop harness. CPU/heap profiling, controlled child failure, post-quiescence slot release, and open-loop overload are labelled *not in scope* rather than presented as measured results.
 
 ---
 
@@ -47,17 +47,17 @@ RQ1–RQ5 are supporting questions; together they answer RQ0.
 **Supporting questions:**
 
 - **RQ1:** When the request workflow is I/O-bound, how do platform thread pools and virtual threads differ in which resource saturates first (thread pool vs. external dependency concurrency limit) for varying ratios of pool size to dependency limit?
-- **RQ2:** For CPU-only workflows, do the models converge in throughput, and what residual overhead (CPU, memory, thread count) remains?
-- **RQ3:** When in-flight requests exceed the dependency limit, how do models differ in tail latency (p95/p99) at comparable throughput?
-- **RQ4:** For a composite request with parallel outbound calls, do models differ in whether cancelled requests release occupied dependency slots and stop sibling calls?
-- **RQ5:** Can a simple queuing-theory bound predict which resource saturates first, and how well do measurements match that prediction across models?
+- **RQ2:** How do the five models differ in throughput and observed JVM-wide platform-thread count across CPU, blocking-I/O, and non-blocking-I/O paths? CPU and heap profiling are outside this question.
+- **RQ3:** At fixed closed-loop in-flight concurrency, how do the models differ in p95/p99 latency in pool-bound and stub-bound scenarios?
+- **RQ4:** For a fan-out request with parallel outbound calls, do the adapters propagate a timeout to unfinished child handles, and what can the immediate slot snapshot say without a quiescence measurement?
+- **RQ5:** Can a simple service-capacity bound explain the direction of the observed pool-bound and stub-bound regimes?
 
 **Hypotheses (to be tested, not assumed):**
 
 - H1: With a small platform thread pool and a large dependency limit, the thread pool limits throughput before the dependency does; virtual threads shift the bottleneck to the dependency.
-- H2: With CPU-only work, throughput converges across models; differences appear mainly in overhead metrics.
+- H2: With CPU-only work, throughput is expected to be of the same order across models; this thesis does not claim CPU/heap overhead separation.
 - H3: At saturated dependencies, throughput is similar across models that can reach the limit; tail latency and slot occupancy differ.
-- H4: Cancellation semantics differ across models; some retain occupied slots after the client-facing request completes.
+- H4: Cancellation semantics differ across models; the fan-out timeout path should cancel unfinished child handles, while a single immediate slot snapshot is insufficient to establish eventual release.
 
 ---
 
@@ -67,11 +67,11 @@ This work does **not** aim to discover a new concurrency primitive. Its contribu
 
 1. **Five models on one logical request.** Platform threads, virtual threads, Scala `Future`, ZIO fibers, and Kotlin coroutines run the **same logical request**, each implemented idiomatically, with both a blocking and (for `Future`, ZIO, coroutines) a non-blocking wait on the dependency. The five implementations are not a full factorial design; differences are attributed to the model only where the scenario isolates one factor.
 
-2. **Bottleneck-shift scenarios.** A parameter matrix (thread pool size × dependency concurrency limit × in-flight load) targets the transition from thread-limited to dependency-limited regimes—beyond single-point “who is faster” benchmarks.
+2. **Bottleneck-shift scenarios.** Five controlled capacity cells separate a small worker pool from a larger dependency cap and a larger worker pool from a smaller dependency cap. The result is a bounded comparison of pool-limited and stub-limited regimes, rather than a full factorial sweep.
 
-3. **Shared benchmark harness.** A reusable load generator with fixed in-flight concurrency, controlled stub dependencies (latency, concurrency cap), and unified metrics (throughput, latency percentiles, JVM thread count, occupied slots) supports fair comparison; initial prototypes validate feasibility.
+3. **Shared benchmark harness.** A reusable closed-loop generator with fixed in-flight concurrency, controlled stub dependencies (latency, concurrency cap), unified metrics, and run-level provenance supports fair comparison and reproducibility.
 
-4. **Cancellation and resource retention.** Measurement of slot occupancy after cancel/timeout on fan-out requests addresses a gap in throughput-only comparisons.
+4. **Cancellation and resource retention.** Measurement of timeout propagation and the immediate slot snapshot on fan-out requests addresses a gap in throughput-only comparisons, while explicitly separating this observation from proof of eventual resource release.
 
 5. **Design-oriented outcomes.** A **models × properties** table, recommendations on **where to bound parallelism**, and explicit scope (stub dependency, single JVM, fixed request logic)—not a “fastest framework” ranking.
 
@@ -101,7 +101,7 @@ This work does **not** aim to discover a new concurrency primitive. Its contribu
 
 1. Document the property list and the five models.
 2. Build a benchmark with a **stub external service** (response delay, concurrency limit, occupied-slot accounting).
-3. Run scenarios: CPU-only; blocking I/O; non-blocking I/O; mixed CPU + I/O; limited dependency; overload (open-loop); fan-out; cancellation.
+3. Run scenarios: CPU-only; I/O below the worker limit; non-blocking I/O; a pool-bound dependency path; a stub-bound dependency path; fan-out; cancellation.
 4. Produce a summary table and architecture recommendations.
 
 **Object of study:** JVM backend services with parallel request processing.
@@ -112,7 +112,7 @@ This work does **not** aim to discover a new concurrency primitive. Its contribu
 
 **Expected result:** The property list; key scenario results for all five models; a comparative table; recommendations; explicit applicability boundaries.
 
-**Out of scope:** Distributed actor systems; comparison of reactive streams (Project Reactor); dedicated study of retry policies; low-level CPU cache effects; carrier pinning in `synchronized`/native code (not a main conclusion); multi-node deployment; production traffic traces; exhaustive comparison of all HTTP/JDBC clients.
+**Out of scope:** Open-loop overload and offered-rate goodput; CPU/heap profiling; controlled child-failure experiments; a post-quiescence cancellation release timeline; distributed actor systems; comparison of reactive streams (Project Reactor); dedicated study of retry policies; low-level CPU cache effects; carrier pinning in `synchronized`/native code; multi-node deployment; production traffic traces; exhaustive comparison of all HTTP/JDBC clients.
 
 ---
 
