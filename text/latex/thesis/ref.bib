@@ -21,9 +21,9 @@
 
 @online{ref4,
   author    = {{OpenJDK}},
-  title     = {{JEP 525}: Structured Concurrency (Preview)},
-  year      = {2025},
-  url       = {https://openjdk.org/jeps/525},
+  title     = {{JEP 453}: Structured Concurrency (Preview)},
+  year      = {2023},
+  url       = {https://openjdk.org/jeps/453},
 }
 
 @book{ref5,
@@ -35,12 +35,14 @@
 }
 
 @online{ref6,
+  urldate = {2026-12-15},
   author    = {{ZIO Contributors}},
   title     = {ZIO Documentation},
   url       = {https://zio.dev/reference/core/runtime/},
 }
 
 @online{ref7,
+  urldate = {2026-12-15},
   author    = {{JetBrains}},
   title     = {Coroutines Guide},
   subtitle  = {Kotlin},
@@ -92,6 +94,7 @@
 }
 
 @online{ref13,
+  urldate = {2026-12-15},
   author = {{HikariCP}},
   title  = {About Pool Sizing},
   url    = {https://github.com/brettwooldridge/HikariCP/wiki/About-Pool-Sizing},
@@ -112,11 +115,11 @@
   journal = {Netflix Technology Blog},
   date    = {2018-03-23},
   url     = {https://netflixtechblog.medium.com/performance-under-load-3e6fa9a60581},
-  note    = {Library: https://github.com/Netflix/concurrency-limits},
+  note    = {Library available from the Netflix concurrency-limits repository},
 }
 
 @online{ref16,
-  author  = {Swift, Michael},
+  author  = {Swift, Matthew},
   title   = {Experience Using Virtual Threads in {EA 23-loom+4-102}},
   subtitle = {OpenJDK loom-dev mailing list},
   date    = {2024-07-06},
@@ -124,7 +127,7 @@
 }
 
 @online{ref17,
-  author  = {Popov, Anton},
+  author  = {Popov, Andrii},
   title   = {Spring Boot Under Overload: Verify Load Shedding Strategies},
   journal = {Popov R\&D},
   date    = {2026-09-04},
@@ -132,7 +135,7 @@
 }
 
 @inproceedings{ref18,
-  author    = {Lasic, Luka and Beroni{\'c}, Dino and Mihaljevi{\'c}, Bojana and Radovan, Ante},
+  author    = {Lasić, L. and Beroni{\'c}, D. and Mihaljevi{\'c}, B. and Radovan, A.},
   title     = {Assessing the Efficiency of Java Virtual Threads in Database-Driven Server Applications},
   booktitle = {Proc. 47th MIPRO ICT and Electronics Convention},
   pages     = {2045--2050},
@@ -151,7 +154,7 @@
 }
 
 @mastersthesis{ref20,
-  author = {Gustafsson, Erik and Nederlund Persson, Oskar},
+  author = {Gustafsson, Elias and Nederlund Persson, Oliver},
   title  = {Comparison of Concurrency Technologies in Java: Structured Testing in a High Load Environment},
   type   = {Master's thesis},
   number = {LU-CS-EX 2024-31},
@@ -161,7 +164,7 @@
 }
 
 @mastersthesis{ref21,
-  author = {Hu, Zhen},
+  author = {Hu, Zhiping},
   title  = {Platform Threads Versus Virtual Threads in {SPECjbb2015}: An Empirical Study on {OpenJDK 25}},
   type   = {Master's degree project},
   school = {Uppsala University},
@@ -170,7 +173,7 @@
 }
 
 @inproceedings{ref22,
-  author    = {Beroni{\'c}, Dino and Modri{\'c}, Luka and Mihaljevi{\'c}, Bojana and Radovan, Ante},
+  author    = {Beroni{\'c}, D. and Modri{\'c}, L. and Mihaljevi{\'c}, B. and Radovan, A.},
   title     = {Comparison of Structured Concurrency Constructs in Java and Kotlin -- Virtual Threads and Coroutines},
   booktitle = {Proc. 45th MIPRO ICT and Electronics Convention},
   pages     = {1466--1471},
@@ -180,15 +183,17 @@
 }
 
 @article{ref23,
-  author  = {Grabowiec, Maciej and Wiktor, Szymon and Sm{\o}lka, Jakub},
+  author  = {Grabowiec, Michał and Wiktor, Sebastian and Smołka, Jakub},
   title   = {Performance Analysis of Coroutines and Other Concurrency Techniques in Kotlin Language for {I/O} Operations},
   journal = {Journal of Computer Sciences Institute},
   year    = {2024},
+  volume  = {33},
+  pages   = {306--312},
   doi     = {10.35784/jcsi.6353},
 }
 
 @mastersthesis{ref24,
-  author = {Mohammed, Ibrahim},
+  author = {Mohammed, Ismail},
   title  = {A Comparative Study of Virtual Threads and Coroutines in Kotlin Across Different {JVM} Implementations},
   type   = {Degree project (in Swedish)},
   school = {KTH Royal Institute of Technology},
@@ -227,18 +232,18 @@
 }
 
 @article{ref29,
-  author  = {Kim, Jaebeom and Heo, Jaeho and Choi, Dongju and Lee, Eun},
+  author  = {Kim, Jinyoung and Heo, Jinseok and Choi, Dongwook and Lee, Eunseok},
   title   = {{AsyncLeakBench}: A Curated Benchmark of Asynchronous Resource Leaks in Open-Source Java Projects},
   journal = {Proceedings of the ACM on Software Engineering},
   volume  = {3},
   number  = {ISSTA},
-  pages   = {ISSTA197},
+  pages   = {4519--4541},
   year    = {2026},
   doi     = {10.1145/3832288},
 }
 
 @inproceedings{ref30,
-  author    = {Prokopec, Aleksandar and Ros{\`a}, Andrea and Leopoldseder, David and Duboscq, Gilles and Tůma, Petr and Studener, Marian and Bulej, Lubom{\'i}r and Zheng, Yudi and Villaz{\'o}n, Alejandro and Simon, Doug and W{\"u}rthinger, Thomas and Binder, Walter},
+  author    = {Prokopec, Aleksandar and Ros{\`a}, Andrea and Leopoldseder, David and Duboscq, Gilles and Tůma, Petr and Studener, Martin and Bulej, Lubom{\'i}r and Zheng, Yudi and Villaz{\'o}n, Alex and Simon, Doug and W{\"u}rthinger, Thomas and Binder, Walter},
   title     = {Renaissance: Benchmarking Suite for Parallel Applications on the {JVM}},
   booktitle = {Proc. 40th {ACM SIGPLAN} Conference on Programming Language Design and Implementation ({PLDI} '19)},
   pages     = {31--47},
@@ -251,5 +256,31 @@
   author  = {{Renaissance Benchmark Suite}},
   title   = {{README}},
   version = {0.16.2},
-  url     = {https://github.com/renaissance-benchmarks/renaissance},
+  url     = {https://github.com/renaissance-benchmarks/renaissance/blob/v0.16.2/README.md},
+  urldate = {2026-12-15},
+}
+
+@article{ref32,
+  author  = {Boshchenko, D. A. and Mashikhina, T. P.},
+  title   = {The Performance of Virtual Threads Compared to Traditional {Java} Threads},
+  journal = {International Journal of Humanities and Natural Sciences},
+  number  = {5-1},
+  pages   = {263--267},
+  year    = {2026},
+  doi     = {10.24412/2500-1000-2026-5-1-263-267},
+  note    = {In Russian},
+}
+
+@online{zioInterrupt,
+  author = {{ZIO Contributors}},
+  title = {Interrupting Fibers},
+  url = {https://zio.dev/reference/fiber/interruption/triggering-interruption/},
+  urldate = {2026-12-15},
+}
+
+@online{kotlinCancel,
+  author = {{JetBrains}},
+  title = {Cancellation and Timeouts},
+  url = {https://kotlinlang.org/docs/cancellation-and-timeouts.html},
+  urldate = {2026-12-15},
 }
