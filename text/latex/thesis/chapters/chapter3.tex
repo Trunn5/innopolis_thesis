@@ -1,58 +1,442 @@
-\chapter{Benchmark and preliminary results}
-\label{chap:benchmark}
+\chapter{Benchmark design and reproducibility protocol}
+\label{chap:methods}
 
-This chapter records the first end-to-end run of the benchmark described in
-the introduction. It is included to make the experimental artifact visible in
-the thesis; the repeated measurements and the full analysis will be expanded
-in the final benchmark and results chapters.
+The experiment compares five implementations of one request under a fixed
+population of clients. It tests where requests wait, how many finish per
+second, and what happens when the parent of several concurrent calls times
+out. The comparison unit is a complete adapter with its scheduler and
+waiting strategy. It would take a separate experiment to isolate the cost of
+a particular language feature.
 
-\section{Experimental setup}
+\section{Models and shared request}
 
-The runner executes the same logical request for five models: a bounded pool
-of platform threads, Java virtual threads, Scala \texttt{Future}, ZIO fibers,
-and Kotlin coroutines. Each run has a one-second warm-up and a two-second
-measurement window on the same JVM. The scenarios vary the CPU work, the
-external delay, the worker-pool size, and the stub's concurrency cap. The
-stub is in-process and uses a semaphore, so the charts measure scheduling and
-queueing effects without network noise.
+Each logical client executes a deterministic CPU loop followed by zero, one,
+or four calls to an in-process dependency. The loop computes an integer
+expression and conditionally writes its result to a volatile field in the
+client's buffer. This gives every adapter the same source-level computation.
+The iteration count is a workload parameter. It does not specify the number
+of machine instructions the JVM executes.
 
-The matrix contains five repetitions for each of the twenty model--scenario
-pairs. The graph generator plots the arithmetic mean for each pair. This is a
-preliminary matrix: the final study will add the fan-out, cancellation, and
-open-loop overload scenarios and report uncertainty intervals.
+The dependency uses a fair semaphore with $N$ permits. A direct call times
+the acquisition, increments an occupancy counter, sleeps for the configured
+delay $D$, and decrements the counter and releases the permit in a
+\texttt{finally} block. A sleep can end later than requested. The stub does
+not simulate a particular network protocol, remote queue, or database.
 
-\section{Observed behavior}
+The asynchronous entry point submits this same call to a separate fixed
+pool of $N$ platform threads. It returns a handle containing the submitted
+task and a completion future. The distinction matters for two measurements.
+First, a model can free its own worker while a stub thread still sleeps.
+Second, the timer around semaphore acquisition starts inside the stub task.
+An asynchronous call can wait in the stub executor queue without that
+delay appearing in the semaphore wait metric. End-to-end latency includes
+both delays.
 
-Figure~\ref{fig:throughput} shows mean throughput across the five repetitions.
-In the pool-bound scenario the
-virtual-thread implementation is able to keep all in-flight requests active,
-while the blocking pool implementations stop near their four-worker limit.
-In the stub-bound scenario all models converge near the same service cap;
-the limiting resource has moved from the worker pool to the dependency.
+\subsection{Scheduling and waiting paths}
 
-\begin{figure}[htbp]
-  \centering
-  \includegraphics[width=\textwidth]{figs/throughput-by-scenario.png}
-  \caption{Exploratory throughput by scenario and model.}
-  \label{fig:throughput}
-\end{figure}
+The Java adapters use virtual threads as driver loops. Each loop timestamps
+a request, submits it to the model executor and waits for the result. The
+platform executor uses $P$ workers. The virtual executor creates a virtual
+thread for each submitted request. Both execute the same blocking request
+body. In the asynchronous control, both call \texttt{get} on the completion
+future. This occupies a platform worker in one case and parks a virtual
+thread in the other.
 
-Figure~\ref{fig:p99} shows the corresponding mean 99th-percentile latency. The
-large tail for Scala \texttt{Future} in the pool-bound scenario is consistent
-with queueing behind a small blocking worker pool. The final analysis will
-report the spread across repetitions as well as the mean.
+Scala \texttt{Future} uses a fixed execution context. A client starts the
+timer before scheduling CPU work and records completion in a continuation.
+The blocking variant runs the direct call on the pool. The asynchronous
+variant connects the stub completion to a future, so that a worker can run
+another request during the delay. The continuation itself needs scheduling.
+A slow continuation therefore increases measured latency even after the
+stub has returned its permit.
 
-\begin{figure}[htbp]
-  \centering
-  \includegraphics[width=\textwidth]{figs/p99-by-scenario.png}
-  \caption{Exploratory p99 latency by scenario and model.}
-  \label{fig:p99}
-\end{figure}
+ZIO runs a client loop as a fiber on a fixed executor. Kotlin launches a
+coroutine on a dispatcher backed by a fixed pool. Both record the timestamp
+before yielding to the scheduler on each iteration. In the direct path,
+both deliberately execute the blocking call on the configured pool.
+In the asynchronous path, the fiber or coroutine suspends while waiting
+for completion. Moving blocking work to an additional language-specific
+pool would change the resource budget under test.
 
-\section{Limits of this snapshot}
+These placements include per-request scheduling after the timestamp.
+They exclude initial client startup from individual request latencies.
+In particular, a client waiting for its first opportunity to run on a
+dispatcher has not yet started its first latency timer. The experiment
+compares elapsed request times under these adapter conventions. It has no
+separate trace of every scheduler transition.
 
-The run uses a closed-loop load, one machine, one JVM, and an in-process stub.
-JIT compilation and garbage collection can move the values between runs. The
-final claims will use confidence intervals and the cancellation and overload scenarios listed in
-Chapter~\ref{chap:intro}. The figures are therefore evidence that the runner
-and its reporting path work, while the final recommendations remain pending.
+\section{Scenarios and controlled parameters}
+
+Let $C$ denote the number of closed-loop clients, $P$ the configured model
+pool size, $N$ the dependency cap and $D$ the nominal service delay. The
+virtual-thread adapter has no configured model pool. Its CSV value of zero
+for $P$ is a sentinel. Table~\ref{tab:scenarios} gives the settings for the
+other adapters. The CPU row makes no external calls. Every main I/O row
+makes exactly one call per request.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{lrrrrr}
+\hline
+Scenario & CPU iterations & $D$ (ms) & $N$ & $C$ & $P$ \\
+\hline
+CPU & 1,000,000 & 0 & 1 & 14 & 14 \\
+I/O below & 1,000 & 20 & 64 & 8 & 16 \\
+I/O non-blocking & 1,000 & 20 & 64 & 64 & 14 \\
+Pool-bound & 100 & 50 & 128 & 64 & 4 \\
+Stub-bound & 100 & 50 & 8 & 64 & 64 \\
+\hline
+\end{tabular}
+\caption{Main scenarios. The pool column applies to fixed-pool adapters.}
+\label{tab:scenarios}
+\end{table}
+
+The below-cap row leaves spare model and dependency capacity even if every
+client holds a worker. The non-blocking control tests whether a model worker
+can be reused while a call is outstanding. The name describes the intended
+control for Scala, ZIO and Kotlin. Java supplies two blocking reference
+implementations. The pool-bound and stub-bound rows keep $C$, $D$ and CPU
+work fixed while changing both $P$ and $N$. They compare two regimes.
+Their difference cannot estimate the isolated effect of increasing $P$
+at a constant $N$.
+
+The two edge scenarios use 100 CPU iterations, $C=8$, $P=16$ where
+applicable, and $N=64$. Each parent submits four asynchronous calls before
+waiting for their results. Fan-out uses $D=20$ ms with no deadline.
+Cancellation uses $D=50$ ms with a 15 ms parent budget. Changing both
+delay and budget creates a deliberate timeout case. It does not measure
+the marginal cost of installing a timer.
+
+\subsection{Capacity predictions}
+
+For a single successful call per request, at most $C$ requests and $N$
+permit holders can be active. A worker held across the wait adds a third
+limit. Ignoring CPU work, scheduling delays and gaps between calls gives
+the following reference rates with $D$ expressed in seconds:
+\[
+ X_{\mathrm{held}}=\frac{\min(C,P,N)}{D},
+ \qquad
+ X_{\mathrm{free}}=\frac{\min(C,N)}{D}.
+\]
+The second expression also describes the idealized case without a fixed
+model pool. It assumes that workers can submit and resume calls fast
+enough. Neither expression applies to the CPU-only row or to a cancelled
+call that may release its permit before $D$.
+
+In the pool-bound configuration the two reference rates are 80 and 1,280
+requests per second. The dependency alone could serve 2,560 calls per
+second. Even an adapter with unlimited workers cannot expose that rate
+with only 64 clients. In the stub-bound configuration both expressions
+give 160 requests per second. The predictions can be checked against
+occupancy and semaphore wait as well as throughput. Near-full occupancy
+with substantial acquisition delays supports a dependency bottleneck.
+Low occupancy alone is ambiguous because a small client population also
+leaves permits idle.
+
+\section{Load generation and measurements}
+
+Each client starts its next request only after the previous outcome.
+A one-second warm-up precedes a two-second window for starting requests.
+The meter discards warm-up results and resets sample and cancellation
+statistics. It waits for the measured client loops to finish their last
+requests. Thus the elapsed time $T$ includes startup of those loops and
+the final drain. Asynchronous children can still be terminating after a
+parent timeout.
+
+Let $S$, $F$ and $U$ count successful requests, failures and timeouts in
+one run. Throughput is $S/T$ in requests per second. The CSV stores the
+configured duration and the rounded rate. Dividing $S$ by the configured
+two seconds can materially overstate the rate when the queue drains
+slowly. Conversely, in the cancellation case $S=0$ gives no information
+about how many parents finished with a timeout. That case requires $U$. For positive $S$ and a positive reported
+rate $X$, we approximate $T$ by $S/X$. Future runs should record elapsed
+time directly and use longer measurement windows.
+
+Each client buffers latency and accumulated semaphore wait for successes
+only, then flushes its buffer to the shared collector. For sorted
+latencies $l_{(1)},\ldots,l_{(S)}$, the run percentile at fraction $q$ is
+$l_{(\lceil qS\rceil)}$. With no successes the CSV uses zero as a
+placeholder. Such a row has no observed success latency. In fan-out the
+sum of child acquisition waits can include overlapping intervals. It
+cannot be subtracted from parent latency to recover CPU time.
+
+A sampler reads the JVM-wide platform-thread count from
+\texttt{ThreadMXBean} and the stub occupancy counter approximately every
+100 ms. Run means weight each sample equally. The stub also updates a
+peak counter on each acquisition, allowing a short peak to be recorded
+between samples. Thread counts include runtime, driver, sampler and stub
+platform threads where present. They exclude virtual threads and do not
+measure memory consumption.
+
+\section{Timeout and cancellation semantics}
+
+The fan-out budget starts at the parent request timestamp. Java recomputes
+the remaining time before each wait. Scala races the combined result
+against a timer promise. ZIO applies a timeout to the parallel wait and
+registers interruption cleanup. Kotlin uses a cancellable continuation and
+rounds the remaining timeout up to milliseconds. The adapters request
+cancellation of unfinished calls when the timeout path runs. Scheduler
+delays and timer granularity can change when a client observes the outcome.
+The dataset tests fan-out timeout propagation only. No main scenario
+sets a sequential request deadline.
+
+Timeout counts and cancellation attempts need not coincide. ZIO can
+classify a late success as a timeout when elapsed time reaches the budget.
+That branch makes no cancellation request. The aggregate data do not show
+whether this occurred. In Scala Future, a separate \texttt{onComplete}
+callback requests cancellation. A client can start its next request before
+that callback runs. Measuring coverage requires parent and child identifiers
+linking timeouts, unfinished handles, attempts and eventual releases.
+
+The field \texttt{slots\_after\_cancel} has a narrower meaning than its
+name suggests. If the task is already done, the handle returns without
+sampling. Otherwise the handle reads the global occupied-slot count
+immediately before requesting interruption with \texttt{cancel(true)}.
+The reported value is the maximum of these readings over the run.
+A task can finish between the check and interruption. The counter
+identifies neither the parent that owns each permit nor the number of
+successful interruptions. Measuring release would require tracking
+individual children through cleanup after stopping new admissions.
+
+\section{Aggregation and reproducibility}
+
+The main matrix has 125 rows and the edge matrix has 50. Each cell has
+five separate JVM invocations on the same host with 14 available CPUs and
+JDK 21.0.13.1. The scripts iterate over scenarios, then models, then
+repetitions in a fixed order. Consecutive runs may share host conditions.
+No randomization or blocking by time of day separates order effects from
+model effects.
+
+The validator checks the 33-column schema, manifest identity, repeat
+coverage, duplicate cells and consistency of provenance fields across
+rows. Each raw row identifies its run, repetition, command, host, JDK and
+Git description. The manifests reference a source snapshot assembled
+after measurement. Its hash identifies the packaged sources. The original
+run recorded a modified working tree, so the snapshot cannot independently
+establish byte-for-byte identity with the code at run time.
+
+To reproduce the measurement settings, run the following from the
+\texttt{benchmark} directory of \texttt{innopolis-reproduction.zip}.
+The two-second setting overrides the five-second default.
+\begin{verbatim}
+export DURATION_SEC=2 WARMUP_SEC=1 REPEATS=5
+export RESULTS_DIR="$(mktemp -d)"
+./run-matrix.sh
+./run-edge-cases.sh
+\end{verbatim}
+Use a JVM reporting 14 processors. The CPU scenario derives both $C$
+and $P$ from this count and the asynchronous scenario derives $P$. Check client and worker counts, permits and
+delay against \texttt{matrix.csv} and \texttt{edge-cases.csv} under
+\texttt{benchmark/results} separately from schema validation. Matching
+the JVM count does not reproduce the host. The original rows lack the
+OS version and processor model. The later Java control records Scala
+3.3.5, ZIO 2.1.16, Kotlin standard library 2.0.21 and kotlinx-coroutines
+1.9.0 in \texttt{output/defense/control/control.json}. These versions
+document that build only. Its source hashes precede the chart revision.
+
+For each main and edge metric, the aggregation script sorts the five run values. The
+third is the median and the fourth minus the second is the interquartile
+range (IQR). In particular, the reported p99 is the median of five run
+p99 values. Pooling individual requests would give faster runs more
+weight and would require retaining their latency samples.
+
+The script draws 2,000 samples of five run values with replacement and
+takes the 2.5th and 97.5th percentiles of the resulting medians. A seed
+derived from the run ID, model, scenario and metric makes the bootstrap
+repeatable. With five distinct observations, the probability of drawing
+the smallest value at least three times is
+\[
+ \sum_{j=3}^{5}\binom{5}{j}(1/5)^j(4/5)^{5-j}=0.05792.
+\]
+The same argument applies to the largest value. The nominal 95\%
+interval coincided with the sample minimum and maximum for all 490
+summaries (35 cells times 14 metrics). Even with independent draws from
+one continuous distribution, the probability that the range contains the
+population median is $1-2(1/2)^5=93.75\%$. The fixed execution order
+does not establish these assumptions. We report ranges descriptively. Resampling cannot supply new
+host conditions or establish independence among consecutive invocations.
+
+\section{Follow-up control for the Java worker budget}
+\label{sec:matched-method}
+
+The original comparison changes both the execution mechanism and the
+number of concurrent waits. A follow-up test asks whether the throughput
+gap persists when a platform worker is available for every client. This
+is a post hoc test of an alternative explanation. Its 18 runs are separate
+from the 175 original runs and from their bootstrap summaries.
+
+The test holds $C=64$, $N=128$, $D=50$ ms, 100 CPU iterations and one
+blocking call per request fixed. Each block contains a platform pool of
+four, a platform pool of 64 and virtual threads. The six blocks cover
+every ordering once, with each configuration appearing twice in each
+position. Each run starts a fresh JVM and uses the original warm-up and
+submission windows. The script \texttt{worker\_control.py} records the
+planned order and hashes of the launcher, libraries and script before
+execution. It checks row order, parameters and outcomes separately from
+the main matrix validator.
+
+Two contrasts distinguish possible explanations. Enlarging the platform
+pool tests the worker budget within one implementation. Comparing that
+larger pool with virtual threads holds the maximum possible number of
+simultaneous calls fixed. If both reach 64 active calls and the large
+throughput gap persists, the concurrency budget alone is insufficient to
+explain the result. The test reports six-run medians and the ratio of
+virtual to large-pool throughput within each block. Balancing position
+cannot remove changes in host conditions during a block.
+
+\section{Sensitivity tests and Scala request tracing}
+\label{sec:extensions}
+
+The follow-ups answer three questions raised by the initial results.
+Does the throughput plateau move when the service limit changes? Does the
+Java comparison survive removal of the startup and drain intervals? Where
+do the slowest Scala requests spend their time? We designed these tests
+after inspecting the original matrix and report them separately. The worker and tracing studies use
+64 closed-loop clients, one direct call per request, 100 CPU iterations
+and a nominal 50 ms delay on the same host.
+
+\subsection{Varying worker capacity}
+
+With platform threads we crossed $P\in\{4,8,16,32,64,96\}$ with
+$N\in\{8,128\}$. This places observations below, at and above each
+predicted limit, $\min(C,N)$. A second series tests Scala Future, ZIO
+and Kotlin at four selected $(P,N)$ pairs: $(8,8)$, $(16,8)$, $(4,128)$
+and $(64,128)$. The first pair of settings tests whether more workers
+increase throughput once all eight slots are reachable. The second tests
+whether each adapter can use the available capacity when the pool grows.
+Each series uses five blocks of twelve fresh JVMs. We shuffled the order
+within each block using a fixed seed and retained the original one-second
+warm-up and two-second submission window. These are within-adapter
+comparisons. The two series ran at different times.
+
+\subsection{Counting completions inside a longer window}
+
+Six pairs compare the 64-worker Java pool with virtual threads at $N=128$.
+The order reverses in successive pairs. Each JVM warms up for three seconds
+and accepts new requests for twelve seconds. In addition to $S/T$, we
+count successes whose completion falls in $[1,11)$ seconds from the
+measurement start and divide by ten. This includes earlier arrivals
+finishing inside that interval. Both executors use the same instrumented
+client loop, which reuses the latency timestamp and combines per-client
+counters after the loop. The comparison tests sensitivity to window
+boundaries. It cannot certify JVM steady state. A pilot failed command
+metadata validation and was excluded in full. After correcting command
+logging we repeated all twelve runs.
+
+\subsection{Locating the Scala tail}
+
+At $P=4$ and $N=128$, six blocks cover all permutations of three
+Scala variants, again with three seconds of warm-up and twelve seconds
+of submissions. The original implementation provides an uninstrumented
+reference. A traced copy retains the original chain of futures.
+A second traced version executes the CPU loop and the blocking call in
+one future, keeping the same four workers and the final completion
+callback. This changes several scheduling and allocation steps together.
+
+For each traced success we record the request start, entry into the CPU
+task, entry into the stub call, return from that call and start of success
+recording. The four successive differences sum to the measured latency.
+The second interval includes CPU work and dispatch. The last includes
+continuation scheduling. Neither is a pure queue timer. Timestamps are
+buffered and written after the client loops end, before the outer run timer
+stops. Consequently trace-file output can affect full-run throughput but
+falls outside individual request timers. We check the count and reconstruct
+each run's p50, p95 and p99 using the nearest rank. For each run we
+average the four intervals over requests at or above its own p99.
+A separate p99 uses only completions from seconds one through eleven
+(exclusive upper endpoint) relative to the first traced request.
+
+\subsection{Changing the final callback}
+
+The first traces suggested another experiment. A fused request can
+still wait twice for a worker, first to start the task and again to
+record success. We changed the execution context of the
+final \texttt{transformWith} callback. The pool version submits that
+callback to the same fixed executor. The inline version uses Scala's
+\texttt{ExecutionContext.parasitic} for that callback alone. Its work
+includes recording the outcome and scheduling the client's next
+request. The blocking call itself stays on the four-worker pool.
+The label inline identifies the requested policy. We do not infer
+a particular thread identity from timestamps.
+
+We compare these policies in six pairs for the fused version and in a
+separate six pairs for the original chain. Within each series we alternate
+which policy runs first. Both versions use the same timestamps, timing
+windows and 64 clients. Each comparison is within one implementation
+and measurement period. We compare the median over six run-level
+percentiles and check the direction of the paired differences.
+The new series are diagnostic experiments prompted by the earlier
+measurements.
+
+\subsection{Matched workload contrasts across all five models}
+
+Table~\ref{tab:cases-method} defines thirteen additional configurations.
+Within each of five blocks we shuffle all 65 combinations of model and
+configuration. Each fresh JVM warms up for one second and admits requests
+for two seconds, then finishes outstanding requests. The pool column
+applies only to bounded adapters. Each CPU loop runs once per parent.
+Rates count successful parents per elapsed second. Latencies cover
+successes only. For each timed run we divide timed-out parents by all
+parent outcomes before taking the median across runs.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\begin{tabular}{lrrrrrl}
+\hline
+Case & $C$ & $P$ & $N$ & $D$ (ms) & CPU iterations & Calls per parent \\
+\hline
+Base & 32 & 8 & 64 & 20 & 100 & 1 direct \\
+Async & 32 & 8 & 64 & 20 & 100 & 1 async \\
+Cap & 32 & 8 & 4 & 20 & 100 & 1 direct \\
+Cap async & 32 & 8 & 4 & 20 & 100 & 1 async \\
+Few & 4 & 8 & 64 & 20 & 100 & 1 direct \\
+Wide & 32 & 32 & 64 & 20 & 100 & 1 direct \\
+Short & 32 & 8 & 64 & 5 & 100 & 1 direct \\
+Compute & 32 & 8 & 64 & 5 & 10,000,000 & 1 direct \\
+Serial & 8 & 16 & 64 & 20 & 100 & 4 sequential \\
+Parallel & 8 & 16 & 64 & 20 & 100 & 4 parallel \\
+Tight & 8 & 16 & 64 & 20 & 100 & 4 parallel, 15 ms budget \\
+Near & 8 & 16 & 64 & 20 & 100 & 4 parallel, 23 ms budget \\
+Loose & 8 & 16 & 64 & 20 & 100 & 4 parallel, 50 ms budget \\
+\hline
+\end{tabular}
+\caption{Additional workload contrasts. Each parent has no deadline
+unless a budget is specified. The delay applies to each call.}
+\label{tab:cases-method}
+\end{table}
+
+Base versus Async and Cap versus Cap async hold the numerical budgets
+fixed. Asynchronous submission also moves the actual call onto the
+stub's executor. Consequently these pairs test the combined API and
+execution path. Few, Wide and Short each change one input relative to
+Base. Compute changes only the CPU loop relative to Short. Serial versus
+Parallel changes both overlap and dispatch. The final three settings
+vary the parent deadline at the same per-call delay. This avoids
+confounding a deadline change with a different service delay.
+
+
+A separate audit repeats Near in five more shuffled blocks. We export
+the success latencies from each client buffer at the end of measurement
+and reconstruct p50, p95 and p99. For each run, let $S_{23}$ count
+successes with measured latency strictly below 23 ms. We compare
+$S/(S+F+U)$ with $S_{23}/(S+F+U)$ on the very same parents. This
+changes the scoring rule only. A timeout remains a timeout, even if a
+child subsequently succeeds. Export occurs after each client's last
+latency reading, but other clients can still be active. We compare
+fractions within these audit runs and keep them separate from Near.
+
+\subsection{Evidence and replay}
+
+The original 175 rows, 18 Java control runs, 60 platform sweep runs,
+60 additional adapter runs, 12 window runs, 18 Scala runs, 24 callback
+runs, 325 matched workload runs and 25 deadline audits give 717 included JVM invocations. Each follow-up has its own manifest.
+From \texttt{benchmark} in the reproduction archive, run
+\begin{verbatim}
+python3 -B ../output/panel/check.py
+\end{verbatim}
+This command checks the recorded parameters and reconstructs the
+published CSV summaries with assertions enabled. For new measurements
+use JDK 21, the Gradle dependencies and fresh output directories as
+described in \texttt{output/panel/README.md}.
