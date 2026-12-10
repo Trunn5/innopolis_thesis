@@ -1,9 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
-ROOT="$(pwd)"
-docker run --rm \
-  -v "$ROOT:/work" \
-  -w /work \
-  texlive/texlive:latest \
-  bash -lc 'pdflatex -interaction=nonstopmode thesis.tex && biber thesis && pdflatex -interaction=nonstopmode thesis.tex && pdflatex -interaction=nonstopmode thesis.tex'
+zip -q -X -FS innopolis-latex.zip thesis.tex annotation.tex ref.bib chapters/*.tex figs/*.png build.sh
+docker run --rm --network none -v "$PWD:/work" -w /work texlive/texlive:latest \
+  bash -ec '
+    compile() { pdflatex -halt-on-error -interaction=nonstopmode "$1.tex"; }
+    compile annotation
+    compile annotation
+    compile thesis
+    biber thesis
+    compile thesis
+    compile thesis
+  '

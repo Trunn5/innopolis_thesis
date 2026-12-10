@@ -39,3 +39,9 @@ text/latex/thesis/thesis.bcf
 text/latex/thesis/thesis.blg
 text/latex/thesis/thesis.run.xml
 text/latex/thesis/thesis.pdf
+# Local LaTeX intermediates
+text/latex/thesis/thesis.lof
+text/latex/thesis/annotation.aux
+text/latex/thesis/annotation.out
+text/latex/thesis/annotation.pdf
+text/latex/thesis/innopolis-latex.zip
