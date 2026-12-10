@@ -1,0 +1,691 @@
+\chapter{Results}
+\label{chap:results}
+
+All 125 main runs recorded successful requests with zero failures and
+zero timeouts. This permits a comparison of success latency across the
+main matrix. The two edge scenarios require separate treatment because
+one produces no successful requests. Unless stated otherwise, each
+reported value is the median of five run-level observations.
+
+\section{Throughput and the location of the first limit}
+
+Table~\ref{tab:throughput} gives completion rates across the five
+scenarios. Figure~\ref{fig:throughput} shows the five-run ranges, which coincide with the nominal bootstrap intervals. The main question is why the same five adapters separate in
+one I/O row and converge in another.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\begin{tabular}{lrrrrr}
+\hline
+Scenario & Platform & Virtual & Scala Future & ZIO & Kotlin \\
+\hline
+CPU & 25,512 & 29,304 & 25,015 & 43,765 & 48,639 \\
+I/O below & 338.0 & 338.1 & 343.0 & 341.6 & 343.3 \\
+I/O non-blocking & 598.4 & 2,790.8 & 2,733.1 & 2,680.5 & 2,680.4 \\
+Pool-bound & 74.4 & 1,181.9 & 73.7 & 73.6 & 74.1 \\
+Stub-bound & 148.5 & 149.2 & 149.1 & 148.7 & 148.8 \\
+\hline
+\end{tabular}
+\caption{Median throughput in requests per second, $n=5$ per cell.}
+\label{tab:throughput}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{figs/throughput-by-scenario.png}
+  \caption{Throughput on a logarithmic scale. Points mark medians and lines span the minimum and maximum of five runs.}
+  \label{fig:throughput}
+\end{figure}
+
+\subsection{Below the configured limits}
+
+With eight clients, a 16-worker pool and 64 permits, median throughput
+ranges from 338.00 to 343.27 requests per second. The ideal client-limited
+rate is $8/0.020=400$ requests per second. The observed mean request times
+of 23.19--23.65 ms help explain the difference. For example, the platform
+rate of 338.00 multiplied by its mean latency of 0.02355 seconds gives
+about 7.96 concurrent requests, close to the configured eight. This is
+a consistency check using Little's law \cite{ref11}. Multiplying separate
+medians need not reproduce the population exactly.
+
+The median peak occupancy is eight for every model. The observed rates
+therefore describe a workload with few active clients relative to
+available permits. Similar rates under these conditions provide little
+information about behavior when a worker pool must queue requests.
+
+\subsection{A four-worker pool with spare dependency capacity}
+
+The four fixed-pool implementations achieve 73.63--74.43 requests per
+second. Virtual threads reach 1,181.92, about 15.9 times the platform
+rate. The ratio of the two ideal concurrency budgets is $64/4=16$.
+The observed rates are approximately 92--93\% of their respective
+reference rates of 80 and 1,280 requests per second. These percentages
+describe utilization of a nominal service rate. They are not measurements
+of CPU utilization.
+
+Table~\ref{tab:slots} checks the bottleneck interpretation directly.
+For a fixed blocking pool only four of 128 slots are occupied at peak.
+The virtual-thread path reaches 64, exactly the client population.
+This supports the prediction that concurrency reaches the smaller of
+the client population and the dependency cap. In this cell it removes the four-worker
+constraint, but half of the permits still remain unused at peak.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\begin{tabular}{lrrrrrr}
+\hline
+& \multicolumn{3}{c}{Pool-bound} & \multicolumn{3}{c}{Stub-bound} \\
+Model & Mean & Peak & Wait (ms) & Mean & Peak & Wait (ms) \\
+\hline
+Platform & 3.9 & 4 & 0.00 & 7.9 & 8 & 341.84 \\
+Virtual & 64.0 & 64 & 0.00 & 8.0 & 8 & 341.70 \\
+Scala Future & 3.9 & 4 & 0.00 & 8.0 & 8 & 340.69 \\
+ZIO & 3.9 & 4 & 0.00 & 7.6 & 8 & 341.61 \\
+Kotlin & 3.9 & 4 & 0.00 & 7.8 & 8 & 341.58 \\
+\hline
+\end{tabular}
+\caption{Medians of mean and peak occupied slots and mean semaphore
+acquisition time. A wait of 0.00 is rounded to two decimal places.}
+\label{tab:slots}
+\end{table}
+
+\subsection{An eight-permit dependency}
+
+When $N=8$ and $C=64$, all five adapters reach a median peak of eight
+occupied slots. Mean occupancy ranges from 7.6 to 8.0, including samples
+during the final drain. Median throughput spans 148.48--149.24 requests
+per second, or about 93\% of the nominal 160. The difference between the
+highest and lowest median is less than one request per second.
+
+The acquisition timer provides evidence about where the clients wait.
+The model-specific means of 340.69--341.84 ms account for most of the
+394.16--395.72 ms mean request times. For example, the platform difference
+is $395.72-341.84=53.88$ ms, close to the 50 ms nominal hold plus
+scheduling and other work. In the previous cell, the median run-average acquisition wait
+rounded to 0.00 ms even when request latency was high. The
+two regimes thus differ in the location of the queue as well as its
+effect on the completion rate.
+
+The measurement boundary also explains why $C/X$ can exceed the
+reported mean latency. In the fourth platform run with eight slots,
+360 requests completed at $X=148.48$ requests per second. This gives
+$C/X=431.03$ ms, compared with a measured mean of 395.72 ms. For elapsed
+time $T$, $S$ successes and no other outcomes, the difference equals
+\[
+  \frac{CT-\sum_{i=1}^{S} l_i}{S}.
+\]
+It represents client time outside the individual request timers. In
+particular, clients that finish early during drain stop replacing their
+requests while other clients are still waiting. Startup and inter-request
+gaps also contribute. The 35.31 ms difference cannot be attributed to
+extra service time at the dependency.
+
+The short window also affects the average number of requests in progress.
+For the four-worker scenario, the median reconstructed elapsed times
+$S/X$ were 2.85 s for platform threads, 2.61 s for Scala Future and
+2.02 s for virtual threads. In these successful runs the product of
+throughput and mean latency in seconds approximates the sum of timed
+request durations divided by elapsed time. The medians of these run
+products were 54.65, 60.69 and 63.97, respectively. They count simultaneous
+timed requests on average, including the final drain. They measure neither
+worker utilization nor a steady-state population of 64 active requests.
+
+\section{Tail latency and the cost of waiting}
+
+Tables~\ref{tab:p95} and~\ref{tab:p99} report two points in the upper
+tail. Figure~\ref{fig:p99} shows how much the p99 estimates vary between
+runs. The quantiles include queueing after the client timestamp and
+completion scheduling. They do not measure the dependency delay alone.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\begin{tabular}{lrrrrr}
+\hline
+Scenario & Platform & Virtual & Scala Future & ZIO & Kotlin \\
+\hline
+CPU & 0.98 & 0.75 & 0.86 & 0.51 & 0.45 \\
+I/O below & 25.08 & 25.50 & 25.03 & 25.30 & 25.49 \\
+I/O non-blocking & 116.26 & 25.14 & 25.21 & 25.22 & 25.25 \\
+Pool-bound & 864.81 & 57.96 & 1,035.26 & 871.00 & 868.08 \\
+Stub-bound & 434.40 & 434.06 & 433.29 & 433.76 & 433.43 \\
+\hline
+\end{tabular}
+\caption{Median p95 latency in milliseconds, $n=5$ per cell.}
+\label{tab:p95}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\begin{tabular}{lrrrrr}
+\hline
+Scenario & Platform & Virtual & Scala Future & ZIO & Kotlin \\
+\hline
+CPU & 1.99 & 4.49 & 2.17 & 0.87 & 0.83 \\
+I/O below & 25.28 & 26.48 & 25.19 & 26.33 & 26.52 \\
+I/O non-blocking & 121.16 & 26.07 & 26.78 & 25.93 & 26.28 \\
+Pool-bound & 866.62 & 58.63 & 1,420.82 & 873.22 & 869.77 \\
+Stub-bound & 436.86 & 436.86 & 435.29 & 436.12 & 436.46 \\
+\hline
+\end{tabular}
+\caption{Median p99 latency in milliseconds, $n=5$ per cell.}
+\label{tab:p99}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{figs/p99-by-scenario.png}
+  \caption{Median run p99 latency and observed ranges across five runs.}
+  \label{fig:p99}
+\end{figure}
+
+\subsection{Similar throughput with different tails}
+
+The four-worker platform, ZIO and Kotlin implementations have median
+p99 values between 866.62 and 873.22 ms. With 64 clients competing for
+four workers, sixteen batches of 50 ms give a rough cycle time of
+800 ms before extra work. For virtual threads, the median p99 is
+58.63 ms and its observed range is 56.45--60.70 ms. The latter is
+consistent with clients making progress in a single batch.
+
+Scala \texttt{Future} warrants separate attention. Its median run p50
+is 816.96 ms, below the platform value of 852.21 ms, yet its p95 is
+1,035.26 ms and its p99 reaches 1,420.82 ms. The p99 IQR across runs is
+164.04 ms, versus 8.30 ms for the platform implementation. The Scala
+continuation uses the same fixed pool as request work. Queueing at that
+point is a possible explanation, but the original matrix lacks event timestamps.
+Section~\ref{sec:tail-trace} investigates these intervals separately.
+
+There is also a sampling constraint. Scala completed 186--202 requests
+per pool-bound run. At 186 observations the nearest-rank p99 is the
+185th order statistic, only one position below the maximum. A few late
+completions can move it substantially. The higher Scala p95 shows that
+the contrast extends beyond this single order statistic. We therefore repeat the comparison of Scala scheduling paths with longer windows.
+
+In the original stub-bound regime median p95 values span 433.29--434.40 ms and
+median p99 values span 435.29--436.86 ms. The p99 ranges overlap.
+This narrow spread describes convergence under the selected cap. No
+equivalence margin or formal equivalence test was specified.
+
+\subsection{The asynchronous control}
+
+The platform adapter waits on a future while holding one of 14 workers.
+Its median peak of 14 occupied slots and mean occupancy of 13.5 agree
+with that constraint. The observed 598.37 requests per second are
+about 85\% of the nominal $14/0.020=700$. Its median p95 and p99 rise
+to 116.26 and 121.16 ms.
+
+The other four paths have median peak occupancy of 64, mean occupancy
+of 61.6--62.6 and p99 of 25.93--26.78 ms. They reach 2,680.44--2,790.78
+requests per second against a nominal 3,200. Thus a shared completion
+handle is compatible with two very different behaviors. The relevant
+distinction is whether waiting ties up one of the model's scarce workers.
+This comparison is within one scenario. Comparing it directly with the
+four-worker row would also change delay, pool size, CPU work and cap.
+The stub executor can itself run 64 calls. Isolating the effect of waiting
+within Scala Future, ZIO or Kotlin would require paired runs with the same
+stub API, executor and resource budgets, varying only how the adapter waits.
+
+\section{Platform threads and the CPU control}
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\begin{tabular}{lrrrrr}
+\hline
+Scenario & Platform & Virtual & Scala Future & ZIO & Kotlin \\
+\hline
+CPU & 35 & 21 & 21 & 36 & 21 \\
+I/O below & 34 & 22 & 23 & 38 & 23 \\
+I/O non-blocking & 99 & 86 & 85 & 100 & 85 \\
+Pool-bound & 25 & 22 & 11 & 26 & 11 \\
+Stub-bound & 85 & 22 & 71 & 86 & 71 \\
+\hline
+\end{tabular}
+\caption{Median of run-average JVM-wide platform-thread counts.}
+\label{tab:threads}
+\end{table}
+
+Table~\ref{tab:threads} shows why worker occupancy and total platform
+threads must be distinguished. Virtual threads run the direct blocking
+path with a median of 22 platform threads in both limiting regimes.
+The asynchronous control raises this count to 86. The difference of
+64 matches the size of the asynchronous stub pool. The total is
+consistent with the stub doing the sleeping on behalf of the caller,
+although the sampler does not attribute threads to individual pools.
+
+In the stub-bound row the platform and virtual implementations have
+nearly equal completion rates despite median counts of 85 and 22.
+Conversely, Scala and Kotlin each have a count of 11 in the pool-bound
+row despite different upper tails. A total thread count alone would
+predict neither the limiting resource nor the p99 ordering.
+
+The CPU control removes the dependency. Median throughput ranges from
+25,015.20 for Scala to 48,639.22 for Kotlin. The platform implementation
+has a throughput IQR of 9,617.46 requests per second and an interval
+of 17,414.29--29,430.51. The Kotlin IQR is 1,607.01 and its interval is
+43,814.16--49,307.49. The rates combine computation, submission,
+scheduling and measurement. The experiment has no compilation trace,
+CPU-time breakdown or allocation profile to identify their relative
+contributions. Short warm-up and run order remain plausible sources of
+variation.
+
+\section{Fan-out and timeout edge cases}
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\begin{tabular}{lrrrrr}
+\hline
+& \multicolumn{3}{c}{Fan-out} & \multicolumn{2}{c}{Cancellation} \\
+Model & Requests/s & p50 (ms) & p99 (ms) & Timeouts & Snapshot \\
+\hline
+Platform & 324.82 & 25.01 & 26.32 & 895 & 32 \\
+Virtual & 325.82 & 25.06 & 25.61 & 896 & 33 \\
+Scala Future & 324.22 & 25.08 & 25.52 & 888 & 34 \\
+ZIO & 324.76 & 25.01 & 25.48 & 864 & 33 \\
+Kotlin & 323.60 & 25.05 & 25.41 & 888 & 32 \\
+\hline
+\end{tabular}
+\caption{Edge medians. Snapshot is the run maximum of occupied slots
+observed immediately before attempts to interrupt unfinished tasks.}
+\label{tab:edge}
+\end{table}
+
+All 25 fan-out runs completed requests without failures or timeouts.
+Table~\ref{tab:edge} shows median p99 values below 27 ms. Four sequential
+20 ms sleeps would require approximately 80 ms even without other work.
+The median peak occupancy of 32 for every model also matches eight
+clients with four concurrent children each. The two observations support
+parallel execution. They do not establish how the adapters would behave
+if the dependency had fewer than 32 permits.
+
+All 25 cancellation runs recorded timeouts, zero successes and zero
+other failures. The count of timed-out parents depends on how quickly
+each client resumes and starts another request. A larger count does
+not establish faster permit release. In particular, the zero p99 values
+in these CSV rows are placeholders for empty success samples.
+
+Each of these 25 timeout runs recorded at least one cancellation attempt. Run
+maxima immediately before attempts ranged from 32 to 35 occupied slots,
+with model medians of 32--34. The fraction of unfinished children
+targeted by these attempts is unknown.
+Eight current parents can own at most 32 children in total. A larger
+reading is consistent with children of a preceding parent still holding
+permits when a new generation starts. The median of each run's overall
+peak can be larger still. For example, the platform peak is 34 while
+its cancellation snapshot is 32. The snapshot samples selected events
+during activity. It cannot answer how long a particular child continued
+or whether the final permit was released after the last parent exited.
+
+\section{What changes when the platform pool grows?}
+\label{sec:matched-result}
+
+In the separate Java control described in Section~\ref{sec:matched-method},
+all 18 runs completed without failures or timeouts. Every run reached
+the peak occupancy shown in Table~\ref{tab:matched}. The larger platform
+pool reached the same peak as virtual threads while using the original
+blocking call.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\begin{tabular}{lrrrr}
+\hline
+Java configuration & Peak slots & Requests/s & p99 (ms) & Threads \\
+\hline
+Platform, 4 workers  & 4  & 70.9    & 919.92 & 25 \\
+Platform, 64 workers & 64 & 1,138.0 & 58.30  & 85 \\
+Virtual threads      & 64 & 1,115.4 & 60.55  & 22 \\
+\hline
+\end{tabular}
+\caption{Follow-up medians over six runs per configuration. Threads
+denotes the mean JVM-wide platform-thread count within a run.}
+\label{tab:matched}
+\end{table}
+
+The median throughput rose by a factor of about 16.1 when only the
+platform pool grew. At matched concurrency the throughput ranges were
+1,089.23--1,172.95 requests per second for the larger pool and
+1,091.54--1,186.57 for virtual threads. Both paths slowed in the later
+blocks. The maximum absolute deviation of virtual throughput from the paired
+64-worker platform rate was 4.50\%. The median of the six within-block ratios was 1.008, with ratios
+from 0.955 to 1.015. Dividing the two marginal medians instead gives
+0.980. These summaries can differ because the two middle observations
+need not come from the same blocks. A small ranking based on either
+summary would be unstable.
+
+The large gap disappears when both implementations can overlap 64
+calls. This supports a worker-budget explanation for the original
+contrast. The remaining measurable distinction is the number of JVM
+platform threads used to reach that concurrency. A count of 22 versus
+85 does not quantify a saving in memory or CPU time. The experiment
+also has no predefined equivalence margin.
+
+\section{Sensitivity to the worker budget and timing window}
+\label{sec:sweep}
+
+\subsection{The plateau depends on available concurrency}
+
+Figure~\ref{fig:pool-sweep} shows the six platform pool sizes at each
+service limit. With eight permits, doubling the pool from four to eight
+raised median throughput from 73.81 to 148.07 requests per second.
+Further increases through 96 workers gave medians between 147.03 and
+147.84. With 128 permits, the corresponding six medians were 73.91,
+147.52, 296.56, 592.29, 1,173.89 and 1,179.64. Peak occupancy reached
+$\min(C,P,N)$ in all 60 runs. The last two pools could serve all 64
+clients concurrently. Enlarging the pool from 64 to 96 added 32 JVM
+platform threads to the median run average for a 0.49\% change in median
+throughput.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{figs/pools.png}
+\caption{Java platform threads with 64 clients and a 50 ms delay.
+Each point is a median of five runs. Lines connect tested sizes only.}
+\label{fig:pool-sweep}
+\end{figure}
+
+At eight permits the most informative change occurred after throughput
+had levelled off. Increasing the pool from eight to 64 changed throughput
+by less than 0.6\% in each block. Median p99 changed from 435.88 to
+437.47 ms. Yet the median of mean acquisition waits rose from 0.00 ms
+at CSV precision to 343.43 ms, passing 52.71 and 154.51 ms at 16 and
+32 workers. With eight workers, clients can queue before a worker even
+starts the permit timer. More workers let more requests reach the
+semaphore. The observations support a shift in the location of waiting.
+We did not separately time the platform executor queue.
+
+\subsection{Checking the Java comparison away from window boundaries}
+
+In the longer Java pairs the median rates including drain were 1,186.19
+and 1,185.59 requests per second for the 64-worker pool and virtual
+threads respectively. For the ten-second interior interval they were
+1,189.3 and 1,187.2. The largest absolute deviation of the virtual rate
+from its paired platform rate was 0.54\% for the whole run and 0.58\%
+for the interior interval. The large-pool result therefore survives a
+different counting rule. This is weak evidence for any ordering between
+the two. In all six virtual runs the interior counts were multiples of
+64. One group of 64 completions changes the estimate by 6.4 requests per
+second, about 0.54\%. Without individual timestamps we cannot tell whether
+clients finished in synchronized groups. The longer series also changed
+warm-up and submission duration together.
+
+\subsection{Checks on three other fixed pools}
+
+Table~\ref{tab:more-pools} tests the two contrasts within each adapter.
+All 60 peak counts matched $\min(C,P,N)$. At eight permits adding eight
+workers moved more waiting into permit acquisition with little change in
+rate. At 128 permits, expanding each pool from four to 64 workers let all
+64 clients overlap calls. The direction of the throughput effect therefore
+extends to these implementations at the tested points.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabular}{lrrrrr}
+\hline
+Adapter & $N$ & $P$ & Requests/s & Wait (ms) & p99 (ms) \\
+\hline
+Scala Future & 8 & 8 & 147.77 & 0.00 & 691.81 \\
+Scala Future & 8 & 16 & 147.61 & 52.56 & 702.55 \\
+Scala Future & 128 & 4 & 73.78 & 0.01 & 1,287.70 \\
+Scala Future & 128 & 64 & 1,183.38 & 0.00 & 55.97 \\
+\hline
+ZIO & 8 & 8 & 146.55 & 0.00 & 437.17 \\
+ZIO & 8 & 16 & 146.71 & 52.65 & 436.44 \\
+ZIO & 128 & 4 & 73.36 & 0.00 & 872.03 \\
+ZIO & 128 & 64 & 1,180.78 & 0.00 & 56.11 \\
+\hline
+Kotlin & 8 & 8 & 147.78 & 0.00 & 437.67 \\
+Kotlin & 8 & 16 & 148.40 & 52.47 & 438.98 \\
+Kotlin & 128 & 4 & 73.73 & 0.00 & 872.48 \\
+Kotlin & 128 & 64 & 1,184.77 & 0.00 & 55.92 \\
+\hline
+\end{tabular}
+\caption{Medians of five fresh runs per setting. Wait is the run mean
+time to acquire a permit. The p99 covers the full timed request.}
+\label{tab:more-pools}
+\end{table}
+
+The tail did not follow the rate in every cell. At $N=8$ and
+$P\in\{8,16\}$ the median p99 was 691.81--702.55 ms for Scala Future
+and 436.44--438.98 ms for ZIO and Kotlin. In the original matrix with
+$P=64$ and the same cap, all five were within 2 ms of each other.
+The narrow range in the original comparison therefore depends on the
+worker setting. It does not follow from the permit limit alone.
+
+\section{Tracing slow Scala requests}
+\label{sec:tail-trace}
+
+At four workers and 128 permits, even the lowest of the five original
+Scala run p99 values (1,270.95 ms) exceeded the largest of the other
+three fixed pools (882.85 ms). In the longer uninstrumented series,
+924--928 successful Scala requests per run gave p99 values of
+1,405.12--1,517.72 ms. The high tail persists with nearly five times
+as many observations per run.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabular}{lrrrr}
+\hline
+Scala implementation & Requests/s & p50 & p95 & p99 \\
+\hline
+Original & 74.57 & 817 & 974 & 1,476 \\
+Traced chain & 74.39 & 819 & 1,087 & 1,321 \\
+Traced fused task & 74.30 & 816 & 854 & 1,647 \\
+\hline
+\end{tabular}
+\caption{Six-run medians for the initial Scala diagnostic. Latencies
+are in milliseconds. Each row uses the same fixed pool of four.}
+\label{tab:diagnostic}
+\end{table}
+
+The recorded intervals distinguish a long call from a late completion.
+Each traced chain run had ten observations at or above its p99.
+Across the six sets of ten, the mean time inside the stub varied from
+52.67 to 54.54 ms. The mean interval from stub return to recording
+success ranged from 364.14 to 798.55 ms. Delays before the call also
+varied. In block three, these requests waited on average 661.61 ms
+before CPU execution began. In block six the corresponding mean was
+0.20 ms, followed by 800.86 ms between CPU start and stub entry.
+The trace locates these delays without assigning every millisecond to
+one scheduler event.
+
+Combining CPU work and the call eliminated almost all of the interval
+between their starts. It reduced median p95 but increased median p99
+relative to the traced chain (Table~\ref{tab:diagnostic}). In the fused
+version the slowest requests could still wait both to start the task
+and to run its final callback. The median of the six tail-group means
+was 803 ms before CPU start and 801 ms after stub return. This motivated
+a direct intervention on the final callback.
+
+\subsection{Changing only the final callback policy}
+
+In the separate fused comparison the inline policy reduced p99 in all
+six pairs. The median time between stub return and recording success
+fell from 398.85 ms to 0.017 ms, taking the median of the six run
+medians. Median run p99 fell from 1,648.98 to 871.25 ms, a reduction
+of about 47\%. Counting only interior completions gave corresponding
+p99 values of 1,653.28 and 871.34 ms. Median throughput remained
+near 74 requests per second. There was a trade-off: median run p50
+rose from 812 to 859 ms. Removing the extra queue for the callback
+changes when the next request can start, and thus also changes the
+distribution of waiting earlier in the path.
+
+
+
+The same policy did not transfer to the original chain. In six new
+traced pairs, median run p99 rose from 1,352.40 to 1,497.36 ms.
+It increased in five pairs and fell in one. The interior estimates
+were 1,359 and 1,498 ms. Median throughput stayed within 74--75
+requests per second. The median post-return interval remained large
+(335 versus 315 ms). In the chain, another \texttt{flatMap} still
+runs between stub return and final completion. The timestamps span
+this work too. They cannot attribute the delay to a single queue.
+Across all three Scala series the traces cover 33,441 successful
+requests, excluding the uninstrumented runs.
+
+\section{Matched workload contrasts}
+\label{sec:matched}
+
+Tables~\ref{tab:case-x} and~\ref{tab:case-p} report the five-run
+medians for the settings in Table~\ref{tab:cases-method}. These
+contrasts test how far the first interpretation travels when the
+population, service time and request shape change.
+
+\subsection{Similar rates from different constraints}
+
+Consider the platform adapter. Four clients with spare capacity (Few)
+produced 164.35 requests per second. With 32 clients sharing four
+permits (Cap) the rate was 165.94. Both reached four simultaneous
+calls. Yet p99 rose from 25.88 to 200.15 ms. The two configurations
+have different demand and supply. Base provides a common reference:
+reducing either client count or permit count separately from Base
+roughly halved throughput. Only the permit reduction increased p99.
+
+\begin{table}[htbp]
+\centering\footnotesize
+\begin{tabular}{lrrrrr}
+\hline
+Case & Platform & Virtual & Scala Future & ZIO & Kotlin \\
+\hline
+Base & 333.22 & 1,309.98 & 332.71 & 332.97 & 334.43 \\
+Async & 330.65 & 1,315.95 & 1,326.06 & 1,326.00 & 1,320.87 \\
+Cap & 165.94 & 165.70 & 166.10 & 165.64 & 166.20 \\
+Cap async & 167.06 & 167.48 & 167.27 & 166.99 & 166.12 \\
+Few & 164.35 & 163.55 & 167.12 & 164.58 & 166.87 \\
+Wide & 1,328.00 & 1,326.87 & 1,338.82 & 1,341.09 & 1,341.71 \\
+Short & 1,336.56 & 5,263.52 & 1,334.62 & 1,320.55 & 1,344.70 \\
+Compute & 992.14 & 4,407.02 & 1,053.46 & 1,035.69 & 1,049.92 \\
+Serial & 82.63 & 82.90 & 83.10 & 82.25 & 83.41 \\
+Parallel & 322.36 & 320.40 & 320.04 & 319.62 & 320.64 \\
+Tight & 0.00 & 0.00 & 0.00 & 0.00 & 0.00 \\
+Near & 26.26 & 15.39 & 169.67 & 10.97 & 177.30 \\
+Loose & 320.65 & 320.26 & 319.10 & 317.89 & 320.16 \\
+\hline
+\end{tabular}
+\caption{Median successful parent requests per second, five runs per cell. For the timed rows success follows the adapter definition.}
+\label{tab:case-x}
+\end{table}
+
+\subsection{Waiting path and CPU work}
+
+With 64 permits, changing Base to Async increased the median rate by
+a factor of 3.95--3.99 for Scala, ZIO and Kotlin. Their median peaks
+rose from eight to 32. The platform adapter still waited on a pool
+worker, and virtual threads already reached 32 in Base. With four
+permits the corresponding rate ratios for all five adapters were
+between 0.99 and 1.02. Scala p99 still fell from 312 to 200 ms.
+Changing the waiting path includes moving the call to the stub executor.
+A second route to 32 active calls was to raise the direct pool to
+32 workers (Wide). All five adapters then exceeded 1,320 requests
+per second at the median.
+
+\begin{table}[htbp]
+\centering\footnotesize
+\begin{tabular}{lrrrrr}
+\hline
+Case & Platform & Virtual & Scala Future & ZIO & Kotlin \\
+\hline
+Base & 100.40 & 26.93 & 161.05 & 100.46 & 100.72 \\
+Async & 101.03 & 26.50 & 26.01 & 27.08 & 26.36 \\
+Cap & 200.15 & 199.88 & 311.94 & 200.23 & 200.15 \\
+Cap async & 197.23 & 199.40 & 199.62 & 199.03 & 200.07 \\
+Few & 25.88 & 26.46 & 25.78 & 26.04 & 26.71 \\
+Wide & 26.81 & 26.46 & 25.64 & 25.83 & 25.68 \\
+Short & 26.64 & 6.89 & 40.04 & 25.57 & 27.45 \\
+Compute & 32.76 & 9.06 & 37.61 & 32.14 & 32.49 \\
+Serial & 100.42 & 101.15 & 100.44 & 100.69 & 101.04 \\
+Parallel & 27.70 & 28.00 & 26.77 & 26.75 & 26.12 \\
+\hline
+\end{tabular}
+\caption{Median run p99 latency (ms) for successful parents without a deadline.}
+\label{tab:case-p}
+\end{table}
+
+Reducing the nominal delay from 20 to 5 ms (Short) roughly quadrupled
+each median rate. Increasing CPU work at that delay (Compute) then
+reduced all five rates by about 16--26\%, even though the median
+peaks were unchanged. A peak shows that the clients achieved overlap
+at least once. It does not measure the fraction of time spent computing.
+
+\subsection{Parallel calls and the meaning of success}
+
+Overlapping four calls raised median peak occupancy from eight to
+32 and the parent rate from 82--84 to 319--323 per second. This
+required enough spare service capacity for all 32 calls. With the
+same parallel path, the 15 ms budget gave no successes and the 50 ms
+budget gave median rates close to the untimed case. At 23 ms, median
+timeout fractions ranged from 46.23\% for Kotlin to 96.56\% for ZIO.
+The median successful p99 exceeded the budget for virtual threads,
+Scala and Kotlin. A timer can run after the nominal deadline, and
+a success can be recorded after a wait has already ended. The raw
+success counts therefore need a common elapsed-time check.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabular}{lrrrr}
+\hline
+Adapter & Parents & Successes & Late successes & Median shares (\%) \\
+\hline
+Platform & 3310 & 270 & 13 & 8.89 / 7.83 \\
+Virtual & 3275 & 150 & 25 & 5.03 / 4.42 \\
+Scala Future & 3278 & 1653 & 1483 & 51.07 / 3.86 \\
+ZIO & 3281 & 304 & 0 & 6.48 / 6.48 \\
+Kotlin & 3312 & 1958 & 1583 & 57.38 / 9.64 \\
+\hline
+\end{tabular}
+\caption{Separate 23 ms audit. Counts sum five runs per adapter. The last column gives the median percentage of all parents reported successful, followed by the median percentage successful in strictly less than 23 ms.}
+\label{tab:deadline-audit}
+\end{table}
+
+Table~\ref{tab:deadline-audit} scores each audit run twice. Of 1,653
+Scala successes, only 170 arrived before 23 ms. Kotlin had 375 timely
+successes out of 1,958 reported successes. ZIO had no late successes,
+consistent with its explicit elapsed-time check. Applying the same
+cutoff left every median timely share below 10\%. For example, the Kotlin median is 9.64\%, while pooling 375 timely successes across 3,312 attempts gives 11.32\%. The former describes the middle run and the latter weights each attempt equally. The large differences
+in reported success therefore depend heavily on the outcome definition.
+The data do not isolate timer latency from scheduling or cleanup costs.
+These percentages describe closed-loop attempts at a deliberately
+tight boundary. They cannot establish a production deadline ranking.
+
+\section{Answers to the research questions}
+
+\textbf{RQ1.} In the direct I/O scenarios the observed peaks matched
+the first applicable limit. Eight clients used eight slots below capacity,
+four blocking workers used four slots with 64 clients, and eight permits
+limited all five adapters to eight calls. Across the 120 additional
+fixed-pool runs, the observed peak always reached $\min(C,P,N)$.
+With 128 permits, virtual threads
+and the enlarged platform pool both reached 64 calls.
+
+\textbf{RQ2.} CPU medians ranged from 25,015 to 48,639 requests per
+second with 21--36 platform threads. Short warm-up limits that comparison.
+At eight permits the platform and virtual paths both handled about 149
+requests per second with 85 and 22 platform threads respectively. In the
+asynchronous control they handled 598.37 and 2,790.78 with 99 and 86
+threads. Counts cover the entire JVM (Tables~\ref{tab:throughput}
+and~\ref{tab:threads}).
+
+\textbf{RQ3.} With four workers, virtual threads had p95 and p99 of
+57.96 and 58.63 ms. The bounded paths had 864.81--1,035.26 and
+866.62--1,420.82 ms respectively. At eight permits and with $P=64$ for bounded adapters, the
+ranges across all five narrowed to 433.29--434.40 and 435.29--436.86 ms.
+With eight or sixteen workers Scala still had a longer tail.
+Changing final callback placement in the fused Scala variant improved
+p99 while raising p50. In the original chain the same policy raised p99 in five of six pairs.
+
+\textbf{RQ4.} All 25 original forced-timeout runs showed at least one attempt. Peak
+pre-attempt occupancy ranged from 32 to 35. Neither cancellation coverage
+nor time to release can be inferred from these global counts. In the
+separate audit the median reported and timely success shares were
+51.07\% and 3.86\% for Scala, and 57.38\% and 9.64\% for Kotlin.
+
+\textbf{RQ5.} Relative to delay-only bounds, median rates reached
+84.5--85.8\% of 400 requests per second below capacity, about 92--93\%
+of 80 or 1,280 in the small-pool scenario and about 93\% of 160 at eight
+permits. In the asynchronous control the platform path reached 85.5\%
+of 700 and the other paths reached 83.8--87.2\% of 3,200.
