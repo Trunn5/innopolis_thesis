@@ -1,0 +1,262 @@
+\chapter{Discussion and practical significance}
+\label{chap:discussion}
+
+\section{Interpretation of the comparison}
+
+The central result is a change in the first bottleneck. In the pool-bound
+scenario the dependency offers more capacity than the four-worker blocking
+pool can expose. Virtual threads move the first bottleneck away from that
+worker pool, and the throughput increase is accompanied by a low p99 latency.
+In that direct-call comparison the four bounded paths reached four
+occupied slots and virtual threads reached 64. In the separate asynchronous
+control the platform path retained a worker while waiting and reached
+14 slots. The other four reached 64, where the client count, permit
+count and stub executor capacity coincide. These data cannot distinguish
+those three limits or isolate the benefit of switching the waiting mode
+within Scala Future, ZIO or Kotlin.
+
+In the original stub-bound scenario, all five models converge in rate and p99 at a fixed-pool setting of 64. This is the more
+important practical negative result. A runtime change cannot remove a cap in
+a database, API, or other dependency. The service still needs an explicit
+bound at the dependency boundary, and the bound should be chosen with the
+dependency's service time and queueing behavior in mind. The benchmark thus
+supports a design rule: first identify the resource that should protect the
+system, then choose a waiting model that does not create an accidental tighter
+limit upstream.
+
+\section{How robust is the change in bottleneck?}
+
+Consider the five-run main matrix separately from the six-block follow-up. A second check asks whether the
+interpretation changes if we select the least favorable observed runs for
+each comparison. Table~\ref{tab:envelopes} takes the minimum and maximum
+directly from the raw rows. The groups reflect the way the adapter waits in
+each scenario. For example, Scala belongs to the four-worker group in the
+pool-bound scenario and to the group using asynchronous composition in the
+control. Each range covers all runs in its group, with no pairing between
+repetitions.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{lrrr}
+\hline
+Configuration & Runs & Requests/s & Peak slots \\
+\hline
+Four blocking workers & 20 & 72.95--74.87 & 4 \\
+Virtual threads, 128 slots & 5 & 1,172.81--1,190.38 & 64 \\
+Eight slots, all models & 25 & 147.62--150.69 & 8 \\
+Control, platform & 5 & 580.22--602.87 & 14 \\
+Control, other adapters & 20 & 2,658.19--2,802.98 & 64 \\
+Below capacity, all models & 25 & 333.96--357.25 & 8 \\
+\hline
+\end{tabular}
+\caption{Observed throughput ranges and peak slot counts. Every run in
+each group reached the indicated peak.}
+\label{tab:envelopes}
+\end{table}
+
+With 128 slots, even the slowest virtual-thread run exceeded the fastest
+four-worker run by a factor of about 15.66 ($1{,}172.81/74.87$). The available concurrency ratio was $64/4=16$. The proximity of these
+ratios matters for attribution. A claim that a virtual thread processes
+an individual call sixteen times faster would require a reduction in service
+time. Here the configured wait remains 50 ms. The implementation completes
+more requests in the same interval by overlapping more waits. In the
+asynchronous control the analogous conservative ratio is
+$2{,}658.19/602.87 \approx 4.41$, against a concurrency ratio of $64/14
+\approx 4.57$. This check describes the observed sample. It cannot provide a
+lower confidence bound for a future deployment.
+
+The eight-slot case provides a check in the opposite direction. Across all
+25 runs, the largest difference in throughput is 3.07 requests per second,
+about 2.1\% of the lowest rate. The average time waiting for a permit ranges
+from 337.99 to 344.37 ms. Every run reaches eight simultaneous calls. Taken
+together, these observations locate substantial delay at the dependency.
+Similar rates alone could also arise from a small client population, as the
+below-capacity case illustrates. There, eight clients occupy at most eight
+of 64 slots and the mean permit wait rounds to zero in every run.
+
+These observations support the directional hypotheses in Chapter~1. Formal
+equivalence would require a tolerance chosen for a specific service and a
+design able to resolve differences at that scale. For example, an operator
+with a strict tail-latency target might reject two implementations with
+similar throughput for different reasons. The throughput ranges do not
+establish interchangeability. At eight permits the rate plateau can
+coexist with a large increase in measured acquisition time, or a longer
+Scala tail when the worker budget changes. Monitoring permit wait alone
+can therefore be misleading. A low value might mean that a worker queue
+prevents requests from reaching the permit in the first place.
+
+\section{Relation to earlier work}
+
+The Java guidance on limiting access to scarce services \cite{ref3} and
+Swift's database experiment \cite{ref16} concern two distinct effects of
+removing a worker limit. More outstanding requests can use idle capacity, or
+they can compete for an already scarce resource. Both possibilities arise
+in the present comparison. With four blocking workers, even the peak leaves
+124 of 128 slots unused. With eight slots, allowing 64 concurrent requests
+leaves room for up to 56 callers to wait outside the critical section.
+The observed permit wait explains why additional concurrency has little
+throughput value in the second configuration.
+
+Popov's overload study \cite{ref17} asks where to reject excess work when
+arrivals continue. The generator here slows down automatically because a
+client cannot submit its next request until its current one ends. The
+eight-slot result can therefore motivate a follow-up admission experiment.
+It cannot tell an operator whether rejecting work at the server or at the
+client of the dependency will preserve more useful completions under a burst.
+
+The comparison also qualifies the interpretation of results on other JVM
+workloads \cite{ref19,ref21,ref24}. The same virtual-thread implementation
+has a large throughput advantage over a small blocking pool in one row and
+a similar rate to all other implementations in another. A ranking that omits
+the number of clients or available permits loses information needed to
+transfer that result. Conversely, this experiment does not identify a
+general crossover point. Both the pool and the dependency limit change
+between the two configurations. The follow-up in Section~\ref{sec:matched-result} isolates one change in
+Java pool size at a fixed cap. Section~\ref{sec:sweep} adds intermediate
+Java sizes and selected checks for the other three fixed-pool adapters.
+These observations locate two plateaus on the sampled grid. They do
+not determine an optimal production pool size.
+
+The distinction between requesting cancellation and observing cleanup is
+also important for interpreting work on asynchronous resource leaks
+\cite{ref29}. A high occupancy reading at a timeout is compatible with both
+prompt cleanup and delayed cleanup. The global counter includes work from
+other requests. A test of eventual release would need to associate permits
+with individual calls, stop new submissions, and compare the final release
+time with the parent deadline. Such a test would answer a different
+question from the immediate observation reported here.
+
+\section{Model-by-property assessment}
+
+Table~\ref{tab:property} links implementation choices to the two
+comparisons. The waiting and cancellation columns describe code paths.
+Only the last column reports measured median peaks, first for direct calls
+with four workers and then for the asynchronous control with 14 workers.
+Both Java paths use the same cancellation helper. All five adapters use
+the same child handle. None records the fraction of children interrupted.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\begin{tabular}{@{}p{.17\linewidth}p{.31\linewidth}p{.30\linewidth}r@{}}
+\hline
+Adapter & Direct / asynchronous wait & Cancellation trigger & Peaks \\
+\hline
+Platform & Holds a worker in both cases & Deadline check or timed wait in Java & 4 / 14 \\
+Virtual & Waits on a virtual thread in both cases & Deadline check or timed wait in Java & 64 / 64 \\
+Scala Future & Holds a worker / resumes by callback & Timer wins the race and a callback requests cancellation & 4 / 64 \\
+ZIO & Holds a worker / suspends a fiber & Expired budget or interruption cleanup & 4 / 64 \\
+Kotlin & Holds a worker / suspends a coroutine & Timeout and cancellation cleanup & 4 / 64 \\
+\hline
+\end{tabular}
+\caption{Waiting paths, cancellation triggers and observed peak occupied slots.}
+\label{tab:property}
+\end{table}
+
+\section{Practical significance}
+
+The practical contribution is a decision procedure for a backend team. If the
+service uses blocking clients and the application worker pool is the first
+limit, virtual threads or a correctly composed non-blocking adapter may expose
+more of the downstream capacity. If the dependency cap is already the first
+limit, changing the concurrency abstraction is unlikely to increase throughput.
+The team should tune the dependency limit and monitor tail latency. If cancellation is part of a fan-out request, the
+team must test the concrete client and resource-release behavior instead of
+assuming that a timeout automatically returns every permit.
+
+For a team maintaining synchronous Java clients, the platform pool is a
+reasonable explicit limit when the intended concurrency is small and the
+pool serves only that dependency. Sharing the same pool with unrelated
+requests changes that decision. A slow dependency could then prevent work
+that never calls it. A virtual thread per request with a separate semaphore
+lets the team express the limit at the call site while keeping the blocking
+interface. The data support the capacity argument for this design. Isolation
+between unrelated endpoints remains to be tested.
+
+For a service already using Scala \texttt{Future}, ZIO or Kotlin coroutines,
+the control suggests a more specific code review. Trace a request to the
+point where it waits. A Scala continuation should return control to the
+execution context while waiting for completion. A ZIO fiber or Kotlin
+coroutine should suspend at that boundary. Wrapping a synchronous client in
+a task still occupies the worker that executes it. Where the client offers
+only a blocking API, a dedicated pool can make this cost explicit. The
+similar control results give little basis for migrating among these three
+libraries solely to improve throughput.
+
+Finally, the control moves the simulated delay onto a shared stub executor.
+A team replacing the stub with a real client should count its connection
+pool and callback threads as well. If the callback executor is smaller than
+the connection pool, a new queue may appear after the dependency has
+finished its work. Measuring submission, acquisition, completion and callback
+times separately would distinguish that queue from slow service.
+
+A practical trial can start with one slow endpoint. Record the time from
+submission to execution, the delay before acquiring a connection and the
+number of active connections. If workers queue while the connection pool
+has room, repeat the workload with a larger isolated worker pool before
+rewriting the client. Keep the connection limit and request mix fixed.
+Set an acceptable p99 and a minimum rate of timely completions before the
+trial. Reject a change that improves throughput by moving the queue to the
+database at the cost of more deadline misses. This is a proposed field
+test. The benchmark has no production endpoint or business latency target.
+
+For a Scala service, record both the return of the blocking call and
+the observation of its result. If these events are far apart, test a
+short completion handler separately from the blocking work. Check p50
+as well as p99. For parallel calls, define the deadline at the parent
+boundary and count how many observed successes actually meet it.
+An adapter can publish a success before its timeout handler runs even
+when the elapsed time already exceeds the agreed budget.
+
+\section{Scientific and methodological contribution}
+
+The contribution is an empirical test of when a throughput ranking changes. The work provides a controlled comparison in which the
+five adapters share the logical request, dependency delay, dependency cap and closed-loop protocol. Each adapter implements its own client loop. It operationalizes the abstract question
+``which model is better?'' as a set of measurable bottleneck and lifecycle
+properties. The evidence package adds separate JVM runs, run provenance,
+median/IQR estimation, deterministic bootstrap intervals, and explicit
+negative labels for unmeasured properties. The resulting conclusion is
+conditional and reproducible: it describes the tested pool ratio, dependency
+cap, and closed-loop population rather than claiming a universal ranking.
+
+\section{Threats to validity}
+
+The additional blocks address two specific threats. Changing only the
+pool size at each fixed cap avoids confounding that comparison with a
+change in service capacity. Counting completions inside a longer window
+reduces sensitivity to client startup and drain. The latter check concerns
+Java throughput only. Separate series should not be pooled as independent
+replications of a single experiment. The diagnostics were selected after
+examining the initial results and are exploratory.
+
+The experiment compares five specific adapters. It cannot isolate
+language effects. Thread counts include runtime and stub threads.
+Short runs may reflect JIT and GC activity. The original manifests
+identify a modified working tree without a complete source hash.
+
+The Scala observations are conditional on the callback graph. Logging
+adds timestamps, allocation and a shared queue. The traced and untraced
+chains have different p99 medians, so we use the traces to locate delays
+and compare policies under the same instrumentation. Ten tail observations
+per traced run cannot characterize rarer events. A production callback
+might block or perform substantial CPU work. Running such work on the
+completing thread could delay other completions. The test used short callbacks
+and a fixed population of clients.
+
+Construct validity is limited by the closed-loop load. Because a client waits
+before issuing its next request, the offered rate decreases when latency
+increases. The benchmark therefore measures fixed-concurrency capacity and
+tail behavior, not overload goodput. The immediate cancellation slot metric
+also has a weaker meaning than a release timeline after all child tasks and
+stub workers become quiescent.
+
+External validity is limited to one host, one JDK, an in-process dependency
+model, and the selected delays and caps. The results should guide hypotheses
+for a real HTTP, database, or messaging client, not replace a deployment-specific capacity test.
+
+\section{What remains for a stronger study}
+
+Repeat the matrix on a clean commit with a real client and randomized
+blocks. Add open-loop arrivals, admission and goodput measures, CPU and
+heap profiling, controlled child failure and a trace through cleanup.

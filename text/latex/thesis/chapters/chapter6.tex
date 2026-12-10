@@ -1,0 +1,67 @@
+\chapter{Conclusion}
+\label{chap:conclusion}
+
+This thesis compared five concurrency models for the same JVM backend request:
+platform threads, virtual threads, Scala \texttt{Future}, ZIO fibers, and
+Kotlin coroutines. The benchmark used a common CPU loop, a controlled external
+stub, a fixed population of closed-loop clients, and a separate fan-out timeout matrix.
+The original matrices contain five runs per cell. The follow-ups test
+worker limits, timing boundaries and the scheduling of Scala requests.
+
+The answer to the main research question is conditional. A concurrency model
+matters when the application worker pool is tighter than the downstream
+dependency. In the selected pool-bound cell, virtual threads reached a median
+1,181.9 requests per second with p99 58.6 ms, while the other blocking paths
+remained near 74 requests per second with p99 from 0.87 to 1.42 seconds. In
+the selected stub-bound cell, all models converged near 149 requests per
+second and p99 near 0.44 seconds. The limiting dependency, not the model,
+determined capacity. The non-blocking control further showed that an
+asynchronous adapter can avoid the platform baseline's worker occupancy, but
+the comparison remains adapter-specific.
+
+In the follow-up, enlarging the platform pool from four to 64 workers
+closed the throughput gap. Both Java implementations then reached 64 active
+calls, with median JVM-wide platform-thread counts of 85 for the large
+pool and 22 for virtual threads. A team facing a worker shortage should
+compare pool sizing with a change in waiting strategy. Keep an explicit bound at a capped dependency
+even when the runtime can create many logical tasks. Treat timeout and
+cancellation behavior as a property of the concrete composition and client,
+and verify resource release after quiescence.
+
+Across the two Java service limits, the throughput plateau shifted
+from eight to 64 workers as the service limit rose from eight to 128.
+The longer Java pairs differed by less than 0.6\% inside the measurement
+window. Scala Future, ZIO and Kotlin also gained throughput from larger
+pools when slots were available. With eight permits, similar throughput
+did not guarantee similar p99 at smaller pool sizes.
+
+In the fused Scala variant, changing only the final callback policy
+reduced median run p99 by about 47\% at similar throughput, while p50
+increased. In the original chain the same policy raised p99 in five of six pairs. This is a reason to inspect how completions are scheduled
+before choosing a different runtime.
+
+At a 23 ms deadline, the Scala and Kotlin adapters reported success
+for more than half of attempts at the median. Fewer than one in ten
+attempts succeeded before that deadline at the median for any adapter.
+Use a common elapsed-time cutoff when comparing client libraries.
+
+The study meets its objective for the tested configurations. Its empirical
+contribution is to distinguish three explanations for a throughput limit
+using the same request across five adapters, then challenge the apparent
+Java advantage by changing only the worker budget. Peak occupancy alone cannot locate a bottleneck. We compared it with the
+client, worker and permit counts and checked which workers remained busy
+during a wait. At eight permits, sustained occupancy and long acquisition
+waits supported the diagnosis of a dependency bottleneck. The shared harness
+and validation scripts allow others to repeat these checks.
+
+The conclusions remain intentionally limited. The study does not claim
+open-loop overload behavior, offered-rate goodput, CPU or heap superiority,
+controlled child-failure behavior, or post-quiescence cancellation release.
+It uses one host, one JDK, and an in-process stub. The manifests preserve the
+Git description of a modified working tree. A later source archive permits
+inspection of the release, although no run-time checksum establishes the
+exact source state at measurement time.
+
+Future work should test variable service times and bursty demand, repeat the study on
+a clean commit with real clients and open-loop arrivals, profile resource
+use and track each cancelled call until release.
