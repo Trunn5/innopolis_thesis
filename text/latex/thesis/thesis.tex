@@ -12,22 +12,24 @@
 
 %%%%% ADDED TO SUPPORT TT BOLD FACES %%%%
 \DeclareFontShape{OT1}{cmtt}{bx}{n}{<5><6><7><8><9><10><10.95><12><14.4><17.28><20.74><24.88>cmttb10}{}
-\renewcommand{\ttdefault}{pcr}
+\renewcommand{\ttdefault}{cmtt}
 %%%%% END %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\usepackage{atbegshi,picture}
+
 \usepackage[T1,T2A]{fontenc}
 \usepackage[utf8]{inputenc}
 
 \usepackage[english]{babel}
+\usepackage{csquotes}
 \usepackage[backend=biber,style=ieee,autocite=inline]{biblatex}
 \addbibresource{ref.bib}
 \DefineBibliographyStrings{english}{bibliography = {References}}
 \usepackage{amsmath,amsfonts}
 \usepackage{graphicx}
 \usepackage{url}
+\Urlmuskip=0mu plus 1mu\relax
 \usepackage{hyperref}
-\hypersetup{colorlinks=true, linkcolor=black, citecolor=black, urlcolor=black}
+\hypersetup{pdftitle={Comparative Analysis of Concurrency Models for JVM-based Backend Services},pdfauthor={Dmitrii Prosvirkin},colorlinks=true, linkcolor=black, citecolor=black, urlcolor=black}
 \usepackage{fancyhdr}
 \usepackage{enumitem}
 \usepackage{array}
@@ -75,7 +77,7 @@
 }
 \newcommand{\titlerole}[2]{%
   \begin{minipage}[c]{\linewidth}%
-    \normalsize #1\\#2%
+    \raggedright\normalsize #1\\#2%
   \end{minipage}%
 }
 \newcommand{\titlesignrow}[3]{%
@@ -91,6 +93,7 @@
 
 \setlength{\headheight}{32.0976pt}
 \setlength{\parindent}{2em}
+\setlength{\emergencystretch}{3em}
 
 \pagestyle{fancyplain}
 \renewcommand{\chaptermark}[1]{\markboth{\chaptername~\thechapter~--~#1}{}}
@@ -99,24 +102,28 @@
 \lhead[\fancyplain{}{\bf\thepage}]{\fancyplain{}{\bf\rightmark}}
 \cfoot{}
 
+\usepackage{embedfile}
 \begin{document}
+\IfFileExists{innopolis-latex.zip}{\embedfile[desc={LaTeX source files}]{innopolis-latex.zip}}{}
+
+\pagenumbering{roman}
+\hypersetup{pageanchor=false}
 
 \input{chapters/titlepage}
-\tableofcontents
-\newpage
-\setcounter{page}{1}
+\hypersetup{pageanchor=true}
+\input{chapters/abstract}
+{\setstretch{1.2}\tableofcontents\clearpage}
+\listoffigures
+\input{chapters/glossary}
+\clearpage
+\pagenumbering{arabic}
 
 \include{chapters/chapter1}
 \include{chapters/chapter2}
 \include{chapters/chapter3}
+\include{chapters/chapter4}
+\include{chapters/chapter5}
+\include{chapters/chapter6}
+\setstretch{1.32}
 \printbibliography[heading=bibintoc,title={References}]
-
-% Uncomment as the thesis grows:
-% \include{chapters/abstract}
-% \listoftables
-% \listoffigures
-% \include{chapters/chapter4}
-% \include{chapters/chapter5}
-% \include{chapters/chapter6}
-% \include{chapters/appex}
 \end{document}

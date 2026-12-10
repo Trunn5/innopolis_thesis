@@ -1,0 +1,43 @@
+\chapter*{Abstract}
+\addcontentsline{toc}{chapter}{Abstract}
+
+JVM backend services can use platform threads, virtual threads, futures,
+fibers, or coroutines to express the same request workflow. A throughput
+number alone does not show which resource limits the service or whether a
+timeout reaches parallel child calls. This thesis presents a reproducible
+closed-loop benchmark of five models: a bounded platform-thread pool, Java
+virtual threads, Scala \texttt{Future}, ZIO fibers, and Kotlin coroutines.
+
+The benchmark uses a controlled in-process service. The study includes
+717 JVM runs across the original comparison and separate follow-ups.
+It varies worker count, client population, service capacity, delay,
+CPU work and deadlines. A Scala diagnostic traces individual requests
+and changes how the final callback runs.
+
+The measurements show a clear capacity distinction. With 64 clients, a 50 ms delay and 128 dependency slots, virtual threads serve 1,181.9
+requests per second at the median. The four other implementations each use
+a pool of four blocking workers. They serve about 74 requests per second with p99
+latencies around 0.87--1.42 seconds. In 18 additional Java runs, raising
+the platform pool to 64 workers closed the throughput gap. The large pool
+and virtual threads reached the same peak of 64 active calls with median
+JVM-wide platform-thread counts of 85 and 22, respectively.
+With eight service slots the measured rate levelled off near 149
+requests per second. Larger pools moved more waiting into permit
+acquisition. Similar rates could still hide different tail latencies.
+In a four-worker Scala variant combining computation and the blocking
+call, changing the final callback policy reduced median run p99 from
+1,649 to 871 ms while median run p50 rose from 812 to 859 ms.
+In the original chain this policy raised p99 in five of six pairs. The original 25 timeout runs showed cancellation attempts. In a separate 23 ms audit, all five median shares of timely successes
+were below 10\%, even though Scala and Kotlin reported over 50\%
+success. Child release times remain unknown.
+
+A team choosing a model should measure worker queues and service
+occupancy together, then check the latency distribution after changing
+the waiting path. These results concern a closed population on one
+host. They do not predict production performance under overload.
+
+\noindent\textbf{Keywords:} JVM, concurrency, virtual threads, Scala Future,
+ZIO, Kotlin coroutines, tail latency, cancellation, benchmark reproducibility.
+
+\medskip
+\noindent{\small\href{innopolis-latex.zip}{\underline{LaTeX sources for the thesis and Russian summary}}}

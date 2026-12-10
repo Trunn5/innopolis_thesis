@@ -1,0 +1,17 @@
+\chapter*{Glossary}
+\addcontentsline{toc}{chapter}{Glossary}
+\markboth{Glossary}{Glossary}
+\begin{spacing}{1.2}
+\small
+\begin{description}[leftmargin=0pt,labelsep=0pt,labelwidth=0pt,itemsep=0.45em]
+\item[] \textbf{Adapter.} The implementation of a logical request for one concurrency model. It determines how work is scheduled and how a client waits.
+\item[] \textbf{Closed-loop client.} A source of requests that waits for a result or a timeout before issuing the next request. There are $C$ such clients.
+\item[] \textbf{Worker.} An application thread that executes a task. A blocking call holds one of the $P$ workers in a fixed pool. A virtual thread can release its carrier while waiting.
+\item[] \textbf{Dependency slot.} A permit to execute one simulated external call. The stub grants at most $N$ permits at once. Each successful call includes a nominal delay $D$ while holding a permit.
+\item[] \textbf{Occupancy.} The number of permits in use at an instant. Peak occupancy is the highest count recorded during a run.
+\item[] \textbf{Throughput.} Successful requests divided by elapsed time, including the time to finish outstanding requests after submissions stop.
+\item[] \textbf{Tail latency.} A high percentile of successful request duration. The run p99 is the smallest observed duration covering at least 99\% of successful requests.
+\item[] \textbf{Fan-out.} Starting several child calls for a single parent request before waiting for their results.
+\item[] \textbf{Quiescence.} The point at which no relevant child work remains active and its permits have been returned. A timeout alone does not establish quiescence.
+\end{description}
+\end{spacing}
