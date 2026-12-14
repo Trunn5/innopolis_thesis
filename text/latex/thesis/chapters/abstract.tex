@@ -9,7 +9,8 @@ closed-loop benchmark of five models: a bounded platform-thread pool, Java
 virtual threads, Scala \texttt{Future}, ZIO fibers, and Kotlin coroutines.
 
 The benchmark uses a controlled in-process service. The study includes
-717 JVM runs across the original comparison and separate follow-ups.
+827 measured JVM runs, including 110 randomized runs that compare
+implementations separately for synchronous and asynchronous clients.
 It varies worker count, client population, service capacity, delay,
 CPU work and deadlines. A Scala diagnostic traces individual requests
 and changes how the final callback runs.
@@ -31,10 +32,13 @@ In the original chain this policy raised p99 in five of six pairs. The original 
 were below 10\%, even though Scala and Kotlin reported over 50\%
 success. Child release times remain unknown.
 
-A team choosing a model should measure worker queues and service
-occupancy together, then check the latency distribution after changing
-the waiting path. These results concern a closed population on one
-host. They do not predict production performance under overload.
+With 32 clients and 64 slots, increasing the Java pool from eight to
+32 workers raised throughput by a factor of 3.99. At four slots the
+ratio was 0.99. Within each client contract all five implementations
+achieved similar median paired rates, despite different process costs.
+For synchronous calls with spare capacity, virtual threads used fewer
+platform threads than the tuned pool but had higher peak resident memory.
+The findings apply to closed-loop workloads on one host.
 
 \noindent\textbf{Keywords:} JVM, concurrency, virtual threads, Scala Future,
 ZIO, Kotlin coroutines, tail latency, cancellation, benchmark reproducibility.

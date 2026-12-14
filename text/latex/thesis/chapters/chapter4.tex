@@ -652,6 +652,111 @@ The data do not isolate timer latency from scheduling or cleanup costs.
 These percentages describe closed-loop attempts at a deliberately
 tight boundary. They cannot establish a production deadline ranking.
 
+\section{What remains after tuning?}
+\label{sec:pairedresults}
+
+All 110 measured runs completed, with 364,131 successful requests
+across the five blocks. Table~\ref{tab:contracts} shows the median
+of each measure separately. The decision statistic compares two runs
+from the same block before taking the median.
+
+\begin{table}[htbp]
+\centering
+\small
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}lrrrrrrr@{}}
+\hline
+& \multicolumn{5}{c}{64 slots} & \multicolumn{2}{c}{4 slots}\\
+\cline{2-6}\cline{7-8}
+Path & req/s & p99 & CPU & RSS & Threads & req/s & p99\\
+\hline
+\multicolumn{8}{l}{\textit{Synchronous client}}\\
+Java 32 & 1193 & 30.1 & 78 & 62 & 38 & 149.3 & 228.1\\
+Java 8 & 300 & 116.7 & 82 & 50 & 14 & 154.6 & 222.4\\
+Virtual & 1177 & 30.3 & 75 & 77 & 15 & 149.5 & 231.2\\
+Scala & 1192 & 30.2 & 106 & 83 & 45 & 151.8 & 223.6\\
+ZIO & 1211 & 30.3 & 188 & 123 & 56 & 150.4 & 226.8\\
+Kotlin & 1194 & 30.2 & 163 & 88 & 54 & 151.2 & 228.8\\
+\hline
+\multicolumn{8}{l}{\textit{Asynchronous client}}\\
+Java stages & 1225 & 30.3 & 66 & 66 & 17 & 150.7 & 230.2\\
+Virtual & 1202 & 30.4 & 100 & 83 & 17 & 150.5 & 227.6\\
+Scala & 1193 & 30.3 & 62 & 93 & 24 & 149.8 & 229.0\\
+ZIO & 1179 & 31.0 & 142 & 123 & 26 & 150.4 & 226.3\\
+Kotlin & 1212 & 30.3 & 110 & 80 & 17 & 168.5 & 200.0\\
+\hline
+\end{tabular}
+\caption{Medians of five runs per configuration with 32 clients. Both
+p99 columns use milliseconds. The 64-slot columns give process CPU in
+microseconds per success, lifetime peak RSS in MiB and peak live Java
+platform threads. Java 8 and Java 32 are platform pools.}
+\label{tab:contracts}
+\end{table}
+
+\subsection{Tuning and occupancy}
+
+With 64 slots, expanding the Java pool from eight to 32 gave a median
+throughput ratio of 3.992. The five ratios ranged from 3.922 to 4.027.
+With four slots the median was 0.990 and the range was 0.908--1.148.
+Both median predictions held. In every run with spare capacity the
+constrained pool reached eight active calls and the other paths reached
+32. With four slots every run peaked at four. Excluding the small-pool
+control, mean occupancy ranged from 31.26 to 31.85 at 64 slots and
+from 3.975 to 4.000 after rounding at four. The four-slot median
+submission-to-admission delays for the five asynchronous paths ranged
+from 162.8 to 183.0~ms. The new timer records the waiting that occurs
+before a slot becomes available.
+
+\subsection{Paired comparisons and sensitivity to time}
+
+For each of four combinations of API and cap we compared four alternatives
+to their Java reference on two metrics. The 16 median rate ratios ranged
+from 0.989 to 1.005 and the 16 median p99 ratios from 0.976 to 1.030.
+All fell inside the prespecified bands. Adding the two four-slot tuning
+comparisons gives 34 median checks. Of their 170 individual ratios, six
+rate ratios and two p99 ratios fell outside the bands. No runs were
+excluded. Changing from the full window to the inner window changed
+p99 by a median absolute 0.19\% and at most 8.10\% relative to full p99.
+At four slots the inner window contained only 436--520 completions per
+run across the five main paths. Rare delays remain poorly resolved.
+
+The nominal 20~ms delay did not fix the duration of a call. Across the
+22 runs in each block, median mean holding times were 26.62, 26.69,
+23.68, 23.70 and 26.76~ms in execution order. Holding time also shifted
+within blocks. For example, the synchronous Scala rate relative to
+Java was 0.884 in block four and 1.133 in block five. The IQR of the
+Java reference rate at 64 slots was 159.5 requests per second.
+Randomization spread timing variation across implementations, but it
+could not eliminate it. The cause of the shifts is unknown.
+
+At four slots the separate median asynchronous rates for Kotlin and
+Java were 168.5 and 150.7 requests per second. Dividing these medians
+suggests an 11.8\% advantage. The five Kotlin-to-Java ratios were
+0.997, 1.145, 0.975, 1.009 and 0.998. The paired median was 0.998.
+In the second block Kotlin held a slot for 23.44~ms on average and
+Java for 26.83~ms. Both kept almost all four slots busy. This difference
+in holding time accounts for the rate gap without establishing a
+scheduling advantage for Kotlin.
+
+\subsection{Process costs}
+
+For the synchronous client with 64 slots, virtual threads reduced the
+median peak platform-thread count from 38 to 15 compared with the
+32-worker Java pool. Median CPU time per completion was 75.4 versus
+77.5~microseconds, with IQRs of 11.6 and 3.7. Median lifetime peak RSS
+was higher with virtual threads, 76.7 versus 62.3~MiB. Fewer platform
+threads did not imply lower peak resident memory. In the same comparison
+the ZIO process used a median 187.6~microseconds per success and
+123.2~MiB peak RSS. These figures include runtime libraries and the
+simulator. They do not measure the cost of a single fiber.
+
+The evidence directory \texttt{benchmark/evidence/paired} contains
+the run order and settings, all 110 observations, the 22 summaries with
+inclusive interquartile ranges, and the five individual ratios for each
+comparison. Running \texttt{python3 -B scripts/compare\_summary.py}
+with \texttt{evidence/paired} as its argument from the benchmark
+directory validates the observations and rebuilds both derived tables.
+
 \section{Answers to the research questions}
 
 \textbf{RQ1.} In the direct I/O scenarios the observed peaks matched
@@ -668,7 +773,9 @@ At eight permits the platform and virtual paths both handled about 149
 requests per second with 85 and 22 platform threads respectively. In the
 asynchronous control they handled 598.37 and 2,790.78 with 99 and 86
 threads. Counts cover the entire JVM (Tables~\ref{tab:throughput}
-and~\ref{tab:threads}).
+and~\ref{tab:threads}). In the paired series the synchronous Java
+pool and virtual threads had similar CPU time per completion but
+different peak RSS and thread counts (Table~\ref{tab:contracts}).
 
 \textbf{RQ3.} With four workers, virtual threads had p95 and p99 of
 57.96 and 58.63 ms. The bounded paths had 864.81--1,035.26 and

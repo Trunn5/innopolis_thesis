@@ -129,8 +129,8 @@ question from the immediate observation reported here.
 
 \section{Model-by-property assessment}
 
-Table~\ref{tab:property} links implementation choices to the two
-comparisons. The waiting and cancellation columns describe code paths.
+Table~\ref{tab:property} describes the original adapters before the
+contract comparison. The waiting and cancellation columns describe code paths.
 Only the last column reports measured median peaks, first for direct calls
 with four workers and then for the asynchronous control with 14 workers.
 Both Java paths use the same cancellation helper. All five adapters use
@@ -153,6 +153,27 @@ Kotlin & Holds a worker / suspends a coroutine & Timeout and cancellation cleanu
 \caption{Waiting paths, cancellation triggers and observed peak occupied slots.}
 \label{tab:property}
 \end{table}
+
+\subsection{What changes when the client contract is fixed?}
+
+Consider a Scala team starting from the earlier eight-worker configuration
+with 32 clients and 64 slots. Offloading the call to the original simulator
+increased the median rate from 333 to 1,326 requests per second.
+Expanding the direct pool to 32 workers yielded 1,339. Both alternatives
+had p99 close to 26~ms. The median JVM-wide platform-thread counts were
+15 for the small pool, 79 for offloading and 39 for the expanded pool.
+Each sleeping service worker contributed to those counts. The timer-based
+comparison removes that source of thread growth. It also changes the
+driver and service implementation, so subtracting the two series would
+not give a causal estimate of the timer's benefit.
+
+A second example illustrates why the service boundary matters. At four
+slots the earlier virtual-thread implementation recorded 161.19~ms of
+mean permit wait on direct calls and 0.00~ms after offloading. In both
+cases p99 stayed near 200~ms. The executor could queue a call before
+the semaphore timer started. The recorded drop cannot establish that the
+client stopped waiting. For this reason the later comparison measures
+from submission to admission, even when the timer has yet to see the call.
 
 \section{Practical significance}
 
@@ -230,10 +251,20 @@ Java throughput only. Separate series should not be pooled as independent
 replications of a single experiment. The diagnostics were selected after
 examining the initial results and are exploratory.
 
-The experiment compares five specific adapters. It cannot isolate
+The measurements describe specific implementations of five concurrency models. It cannot isolate
 language effects. Thread counts include runtime and stub threads.
 Short runs may reflect JIT and GC activity. The original manifests
 identify a modified working tree without a complete source hash.
+
+The paired experiment standardizes the number of clients and the visible
+processor count. Individual JVMs still compete with host activity.
+A 20~ms timer specifies a requested delay. Wake-up overhead and queueing
+can change the actual holding time. The coordinator, timer, publisher
+and runtime bridges contribute to CPU and memory figures. Peak RSS
+includes class loading. Five blocks and a short inner window cannot
+resolve rare delays or steady-state memory demand. A production decision
+would require the same client library, target latency and enforceable
+resource limits on the deployment hardware.
 
 The Scala observations are conditional on the callback graph. Logging
 adds timestamps, allocation and a shared queue. The traced and untraced

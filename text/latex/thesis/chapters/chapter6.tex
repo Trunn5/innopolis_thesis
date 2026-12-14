@@ -3,19 +3,18 @@
 
 This thesis compared five concurrency models for the same JVM backend request:
 platform threads, virtual threads, Scala \texttt{Future}, ZIO fibers, and
-Kotlin coroutines. The benchmark used a common CPU loop, a controlled external
-stub, a fixed population of closed-loop clients, and a separate fan-out timeout matrix.
+Kotlin coroutines. The benchmark used a shared CPU task within each series, a controlled
+in-process service, a fixed population of closed-loop clients, and a separate fan-out timeout matrix.
 The original matrices contain five runs per cell. The follow-ups test
 worker limits, timing boundaries and the scheduling of Scala requests.
 
-The answer to the main research question is conditional. A concurrency model
-matters when the application worker pool is tighter than the downstream
-dependency. In the selected pool-bound cell, virtual threads reached a median
+To locate the first limit, compare the number of active calls with the
+client count and service cap, then change the worker budget at fixed
+service capacity. In the selected pool-bound cell, virtual threads reached a median
 1,181.9 requests per second with p99 58.6 ms, while the other blocking paths
 remained near 74 requests per second with p99 from 0.87 to 1.42 seconds. In
 the selected stub-bound cell, all models converged near 149 requests per
-second and p99 near 0.44 seconds. The limiting dependency, not the model,
-determined capacity. The non-blocking control further showed that an
+second and p99 near 0.44 seconds. The dependency determined capacity at that setting. The non-blocking control further showed that an
 asynchronous adapter can avoid the platform baseline's worker occupancy, but
 the comparison remains adapter-specific.
 
@@ -30,6 +29,17 @@ and verify resource release after quiescence.
 
 Across the two Java service limits, the throughput plateau shifted
 from eight to 64 workers as the service limit rose from eight to 128.
+Across 100 runs of the five tuned implementations, peak concurrency
+reached 32 calls at 64 slots and four at four slots. In ten additional
+Java control runs the eight-worker pool peaked at eight and four calls,
+respectively. Within each API,
+median throughput ratios to the Java reference ranged from 0.989 to
+1.005. Individual comparisons were sensitive to changes in actual slot
+holding time. For a synchronous client with spare capacity, virtual
+threads reduced the median peak number of platform threads from 38
+to 15 while peak RSS rose from 62.3 to 76.7~MiB. A team should compare
+process costs at its target latency before choosing a migration.
+
 The longer Java pairs differed by less than 0.6\% inside the measurement
 window. Scala Future, ZIO and Kotlin also gained throughput from larger
 pools when slots were available. With eight permits, similar throughput
@@ -57,10 +67,10 @@ and validation scripts allow others to repeat these checks.
 The conclusions remain intentionally limited. The study does not claim
 open-loop overload behavior, offered-rate goodput, CPU or heap superiority,
 controlled child-failure behavior, or post-quiescence cancellation release.
-It uses one host, one JDK, and an in-process stub. The manifests preserve the
-Git description of a modified working tree. A later source archive permits
-inspection of the release, although no run-time checksum establishes the
-exact source state at measurement time.
+It uses one host, one JDK, and an in-process stub. The original manifests identify a modified working tree. Their later
+source archive cannot establish the exact source state at measurement
+time. For the new paired series the manifest records the implementation
+commit and the hashes of the jars used in the runs.
 
 Future work should test variable service times and bursty demand, repeat the study on
 a clean commit with real clients and open-loop arrivals, profile resource
