@@ -54,11 +54,24 @@ def main():
     version = subprocess.run([java, '-version'], capture_output=True, text=True, check=True).stderr
     if 'version "21.' not in version:
         raise RuntimeError(version)
-    pending = subprocess.check_output(['git', 'status', '--porcelain', '--', '.']).decode()
+    if (ROOT.parent / '.git').exists():
+        pending = subprocess.check_output(['git', 'status', '--porcelain', '--', '.']).decode()
+        revision = subprocess.check_output(['git', 'rev-parse', 'HEAD']).decode().strip()
+    else:
+        # A reproduction ZIP has no repository metadata. Verify its benchmark sources.
+        sums = ROOT.parent / 'SOURCES.sha256'
+        if not sums.exists():
+            raise RuntimeError('Use a Git checkout or the full reproduction archive')
+        for line in sums.read_text().splitlines():
+            digest, name = line.split('  ', 1)
+            if name.startswith('benchmark/') and hashlib.sha256((ROOT.parent / name).read_bytes()).hexdigest() != digest:
+                raise RuntimeError('Modified source: ' + name)
+        revision = 'archive-' + hashlib.sha256(sums.read_bytes()).hexdigest()
+        pending = ''
     base = [java, *FLAGS, '-cp', LIB + '/*', 'com.innopolis.thesis.benchmark.ComparisonMain']
     plan = list(trials(args.pilot))
     durations = ['1', '1'] if args.pilot else ['2', '5']
-    meta = dict(commit=subprocess.check_output(['git', 'rev-parse', 'HEAD']).decode().strip(),
+    meta = dict(commit=revision,
                 jdk=version, system=[platform.system(), platform.release(), platform.machine()],
                 python=platform.python_version(), seed=SEED, pilot=args.pilot, order=plan,
                 command=['java', *base[1:], 'MODEL', 'API', 'SLOTS', *durations],

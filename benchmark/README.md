@@ -94,3 +94,7 @@ docker-compose up --build
 Живые цифры пишутся в `results/status.json` только если передан `--status-file`. `./run-matrix.sh` и `./docker-matrix.sh` этот флаг не ставят: файл раз в 100 мс не входит в цифры для диплома.
 
 Prometheus и Grafana здесь не используются. Прогон длится несколько секунд и сам завершается, а Prometheus забирает метрики по своему интервалу. Для такого замера достаточно файла, который пишет сам процесс.
+
+## Сравнение при фиксированном API
+
+[Протокол и команды запуска](docs/VARIANT_B.md) · [Измерения](evidence/paired/runs.csv) · [Медианы и IQR](evidence/paired/summary.csv) · [Парные отношения](evidence/paired/pairs.csv)
