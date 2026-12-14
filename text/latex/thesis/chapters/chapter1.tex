@@ -3,7 +3,7 @@
 
 \section{Context}
 
-A JVM backend serves many requests at once. A request may spend time on the CPU, blocked on another service, or both. The concurrency model is how that work is placed on threads. The model determines which resource is exhausted first --- the thread pool, the cap on simultaneous calls to a dependency, or memory (every request in flight holds a stack or a continuation) --- and where in the service an explicit limit has to be set.
+A JVM backend serves many requests at once. A request may spend time on the CPU, blocked on another service, or both. A concurrency model gives developers ways to schedule and suspend that work. The client API and the configuration of its executors determine whether a waiting request occupies a worker. A comparison that changes all three together can easily misidentify the cause of a speedup.
 
 A team migrating a Java service can remove a thread pool that has been protecting a database by accident. Swift reports a case where this change increased tail latency until a separate semaphore limited database access \cite{ref16}. The Java 21 guide explains how to place such a limit \cite{ref3}. A team still needs to decide whether its own queue forms before or at the dependency. If the application exhausts its workers while permits sit idle, a different waiting strategy may help. If the dependency is already full, the same change could simply move the queue. This distinction motivates measuring occupied permits alongside throughput and tail latency.
 
@@ -11,7 +11,7 @@ A team migrating a Java service can remove a thread pool that has been protectin
 
 Published comparisons differ in both scheduling and programming interface. For example, comparing Java virtual threads with Kotlin coroutines can also change the number of workers available to perform blocking calls. This makes it difficult to tell whether an observed speedup comes from the interface, the concurrency budget or the way the adapter waits. Chapter 2 examines which of these factors earlier studies could distinguish.
 
-The practical problem is the choice of a model. A team choosing among the five models needs to know whether the advantage of a model on I/O survives when a dependency is capped, how throughput varies on CPU-bound work, and whether a fan-out timeout run shows evidence of a child cancellation attempt. A throughput ranking can therefore suggest a migration even when the dependency would impose the same limit after the change.
+The practical problem is whether to resize an executor, change the waiting path or migrate to another model. A team choosing among the five models needs to know whether the advantage of a model on I/O survives when a dependency is capped, how throughput varies on CPU-bound work, and whether a fan-out timeout run shows evidence of a child cancellation attempt. A throughput ranking can therefore suggest a migration even when the dependency would impose the same limit after the change.
 
 \section{Object and subject}
 
@@ -29,7 +29,9 @@ The models are:
 
 The benchmark suite uses the same logical request specification: a CPU loop and a wait on an in-process stub of an external service in the sequential capacity cells; a separate fan-out request and timeout edge path exercise cancellation. The stub has a fixed delay, a cap on simultaneous calls, and a count of occupied slots. The study compares models, not business algorithms.
 
-All five adapters make direct blocking calls in the blocking scenarios. We deliberately assign the same bounded worker budget to platform threads, Scala Future, ZIO and Kotlin, even where a production application might isolate blocking work. Virtual threads make the same calls without that pool. In a separate asynchronous control, a shared stub executor performs the calls and each adapter waits for completion using its own API.
+In the original matrix all five adapters make direct calls in the blocking scenarios. We deliberately assign the same bounded worker budget to platform threads, Scala Future, ZIO and Kotlin, even where a production application might isolate blocking work. Virtual threads make the same calls without that pool. In a separate asynchronous control, a shared stub executor performs the calls and each adapter waits for completion using its own API.
+
+A second comparison lets each implementation use a suitable mechanism for the same client contract. For a synchronous client this includes moving blocking calls to dedicated workers. For an asynchronous client it includes composing a completion stage or suspending a task. Within each contract we compare the resulting process costs with those of a Java reference.
 
 \section{Properties}
 
@@ -47,7 +49,7 @@ The primary measured properties are throughput, p95/p99 latency, completion and 
 
 \section{Goal and question}
 
-The goal is to determine the advantages, the limitations, and the boundaries of applicability of the five models for JVM backend services, and to turn them into recommendations for choosing a model.
+The goal is to determine when the choice of implementation changes the capacity, tail latency and resource use of a JVM backend, and when tuning its existing executor achieves a comparable result.
 
 The tasks are:
 
@@ -56,35 +58,34 @@ The tasks are:
 \item Build a benchmark with a stub that controls delay, the concurrency cap, and occupied slots.
 \item Run five closed-loop capacity scenarios: CPU-only, I/O below the worker limit, non-blocking I/O, a pool-bound dependency path, and a stub-bound dependency path.
 \item Run separate fan-out and timeout experiments to detect cancellation attempts, reporting their limits explicitly.
+\item Compare implementations within synchronous and asynchronous client contracts in randomized blocks. Measure process CPU time per completion, peak resident memory and peak platform-thread count.
 \item Aggregate repeated runs with median, IQR, and bootstrap confidence intervals, then produce a model-by-property table and bounded recommendations.
 \end{enumerate}
 
 The main research question is:
 
 \begin{quote}
-\textbf{RQ0.} How should a JVM backend team choose a concurrency model and place limits when workers or downstream capacity constrain throughput?
+\textbf{RQ0.} How can a JVM backend team distinguish a worker shortage from a downstream limit, and what differences remain among five implementations when each can use the available service capacity?
 \end{quote}
 
 The supporting questions make the traceability from experiment to conclusion explicit:
 
 \begin{enumerate}
 \item \textbf{RQ1 --- first bound.} How do the worker pool, dependency cap and closed-loop client population constrain concurrent calls?
-\item \textbf{RQ2 --- throughput and system-level threads.} How do the five models differ in throughput and observed JVM-wide platform-thread count across CPU, blocking-I/O, and non-blocking-I/O paths? CPU and heap profiling are outside this question.
+\item \textbf{RQ2 --- throughput and system-level threads.} How do the five models differ in throughput and observed JVM-wide platform-thread count across CPU, blocking-I/O, and non-blocking-I/O paths? For a fixed client contract, what process CPU and resident memory costs accompany the observed rates?
 \item \textbf{RQ3 --- tail latency.} With a fixed population of closed-loop clients, how do pool-bound and stub-bound cells differ in p95/p99 latency across models?
 \item \textbf{RQ4 --- timeout propagation.} In the original forced-timeout runs, is there evidence of an attempt to cancel an unfinished child in each run, and how many slots are occupied just before attempts? How do reported outcomes compare with a common time cutoff?
 \item \textbf{RQ5 --- capacity sanity check.} How closely do the measured rates approach the service bounds implied by delay and available concurrency?
 \end{enumerate}
 
-The working hypothesis is that a blocking call occupies a worker for the duration of the wait. When the pool is smaller than both the client population and the dependency cap, the four bounded implementations should therefore leave slots idle. Virtual threads should allow concurrent calls up to the smaller of the client population and the dependency cap. When the dependency has fewer slots than there are workers and clients, all five implementations should approach similar throughput. In the asynchronous control, Scala, ZIO and Kotlin should sustain more simultaneous calls than the blocking platform baseline. Peak slot counts and throughput provide complementary checks of these predictions.
+For the original matrix the working hypothesis is that a blocking call occupies a worker for the duration of the wait. When the pool is smaller than both the client population and the dependency cap, the four bounded implementations should therefore leave slots idle. Virtual threads should allow concurrent calls up to the smaller of the client population and the dependency cap. When the dependency has fewer slots than there are workers and clients, all five implementations should approach similar throughput. In the asynchronous control, Scala, ZIO and Kotlin should sustain more simultaneous calls than the blocking platform baseline. Peak slot counts and throughput provide complementary checks of these predictions.
 
 \section{Contribution and scope}
 
 The study connects each recommendation to a measured configuration. It uses occupancy, acquisition delay and configured concurrency limits to distinguish a worker shortage from a saturated dependency and examines the cancellation path separately. Follow-up experiments vary the worker budget at fixed service limits, count completions inside a longer window and trace the slowest Scala requests. We also compare matched input settings across all five models, including sequential and parallel calls under different deadline budgets.
 
-The work stays on one JVM. The dependency is an in-process stub, not a network service. All capacity scenarios use a closed-loop load: each of a fixed number of clients sends the next request only after the previous one ends. Consequently, this thesis does not claim an open-loop overload curve, offered-rate goodput, or an absence of coordinated omission. Distributed actors, reactive streams (Project Reactor), retry policy, adaptive concurrency limits, cache-level effects, multi-node runs, production traces, heap/CPU profiling, and a survey of HTTP or JDBC clients are out of scope. Pinning of a virtual thread inside \texttt{synchronized} or native code is also out of scope.
+Each run uses one JVM. The dependency is an in-process stub, not a network service. All capacity scenarios use a closed-loop load: each of a fixed number of clients sends the next request only after the previous one ends. Consequently, this thesis does not claim an open-loop overload curve, offered-rate goodput, or an absence of coordinated omission. Distributed actors, reactive streams (Project Reactor), retry policy, adaptive concurrency limits, cache-level effects, multi-node runs, production traces, heap/CPU profiling, and a survey of HTTP or JDBC clients are out of scope. Pinning of a virtual thread inside \texttt{synchronized} or native code is also out of scope.
 
 \section{Structure}
 
 Chapter 2 reviews the five models and the literature on saturation. Chapter 3 fixes the shared request, the stub, the closed-loop scenarios, the metrics, and the reproducibility protocol. Chapter 4 presents the aggregated results. Chapter 5 discusses interpretation, practical significance, and threats to validity. Chapter 6 concludes with the contribution, limitations, and future work.
-
-\vspace{0.5em}\noindent\rule{\textwidth}{0.5pt}\vspace{0.5em}

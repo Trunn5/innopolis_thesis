@@ -6,7 +6,10 @@ population of clients. It tests where requests wait, how many finish per
 second, and what happens when the parent of several concurrent calls times
 out. The comparison unit is a complete adapter with its scheduler and
 waiting strategy. It would take a separate experiment to isolate the cost of
-a particular language feature.
+a particular language feature. The initial experiments use a common worker
+budget where possible. Section~\ref{sec:contracts} describes a separate
+comparison that lets the implementations use different executors under
+the same client contract.
 
 \section{Models and shared request}
 
@@ -431,7 +434,7 @@ fractions within these audit runs and keep them separate from Near.
 
 The original 175 rows, 18 Java control runs, 60 platform sweep runs,
 60 additional adapter runs, 12 window runs, 18 Scala runs, 24 callback
-runs, 325 matched workload runs and 25 deadline audits give 717 included JVM invocations. Each follow-up has its own manifest.
+runs, 325 matched workload runs and 25 deadline audits give 717 JVM invocations before the contract comparison. Each follow-up has its own manifest.
 From \texttt{benchmark} in the reproduction archive, run
 \begin{verbatim}
 python3 -B ../output/panel/check.py
@@ -440,3 +443,101 @@ This command checks the recorded parameters and reconstructs the
 published CSV summaries with assertions enabled. For new measurements
 use JDK 21, the Gradle dependencies and fresh output directories as
 described in \texttt{output/panel/README.md}.
+
+\section{Comparison within each client API}
+\label{sec:contracts}
+
+A team that keeps its current client API can still change how it schedules
+requests. The first comparison assigned blocking work to the same small
+pool in four adapters. The second asks how much of the difference survives
+when the application can choose where to wait. It has two independent
+comparisons. Each uses 32 closed-loop clients, one call per request,
+a nominal 20~ms service time and either 64 or four slots. For each request
+all implementations mix an integer derived from the arrival timestamp
+for 100 iterations. The driver checks the result after measurement.
+The original and new series use different drivers and CPU loops, so
+we do not pool their observations.
+
+\subsection{Synchronous client}
+
+A fair semaphore limits access to the service. After admission the caller
+sleeps for the nominal delay and returns the permit in a cleanup block.
+The Java reference has 32 platform workers, one for each possible
+outstanding request. A second Java pool of eight isolates the effect of
+tuning. Java virtual threads use the default scheduler with a new virtual
+thread for each request. Scala runs the request in a Future on a dedicated
+32-thread executor. ZIO and Kotlin run application work on eight workers
+and shift the sleep to the runtime blocking pool through
+\texttt{ZIO.attemptBlocking} and \texttt{withContext(Dispatchers.IO)}.
+The 32-client limit also bounds the number of concurrent blocking calls.
+
+\subsection{Asynchronous client}
+
+The earlier asynchronous control moved each sleep to an executor and
+could hide a queue before permit acquisition. Here one timer maintains
+a first-in, first-out queue of requests and schedules a completion for each
+admitted call. On expiration it records release, admits waiting requests
+and dispatches the result to a separate two-thread publisher. A service
+slot holds a scheduled event without reserving a sleeping worker.
+Isolating the publisher prevents a continuation from running directly
+on the timer. The service tests check that a blocked continuation does
+not stop admission and that cancellation of a queued or active service
+request permits further progress. These tests do not establish end-to-end
+cancellation of a parent request.
+
+The Java reference composes stages on eight workers. Its last stage
+reschedules completion on that executor. The virtual thread waits on
+the returned future. Scala bridges the completion to a Future, ZIO uses
+\texttt{fromCompletionStage}, and Kotlin awaits it in a coroutine.
+Each of the latter three uses eight application workers. The Scala bridge
+back to Java can also use the JVM common pool, as observed in the pilot.
+Runtime workers, the driver, timer and publishers count towards process
+costs. The two contracts differ in service mechanics as well as adapter
+code. Cross-contract differences cannot isolate a language effect.
+
+\subsection{Timing, costs and decision rules}
+
+A single coordinator starts 32 requests from a common timestamp. It records
+the next arrival when it observes the preceding completion, before
+resubmission. The total delay covers dispatch, computation and setup,
+submission to admission, slot holding, publication and observation.
+The last interval includes adapter resumption and delivery to the
+coordinator. The asynchronous admission interval includes time in the
+timer queue. Summing holding times and dividing by elapsed time gives
+mean occupancy over the full run. If $H$ is mean holding time in seconds
+and $X$ is the measured rate, mean occupancy equals $XH$. This identity
+is a consistency check. It is not independent evidence for a causal model.
+
+Each JVM warms up for two seconds and drains. The measured submission
+window lasts five seconds. The driver waits for outstanding work, uses
+elapsed time including this drain for throughput and calculates nearest-rank
+p99 over completions. A second p99 uses only completions observed between
+seconds one and four. The JVM reports eight available processors and uses
+a 128~MiB initial and 512~MiB maximum heap. These settings do not reserve
+cores or cap the process's total resident memory. We measure the process
+CPU time increment per success through the drain. Immediately before
+measurement we reset the peak live Java platform-thread count reported
+by \texttt{ThreadMXBean}. This excludes virtual threads and native
+threads that the management bean does not track. Peak resident set size (RSS)
+covers the entire child process, including startup and warm-up.
+
+Five blocks each contain a random permutation of the 22 configurations
+with a fresh JDK~21 process per configuration. The recorded seed is
+20261216. Two pilot blocks are excluded. The protocol and implementation
+are in the repository under \texttt{benchmark/docs/VARIANT\_B.md} and
+\texttt{benchmark/scripts/compare.py}. The experiment adds 110 measured
+runs to the previous 717. The manifest records the commit, JVM arguments,
+execution order and hashes of the installed jars.
+
+For each contract and cap we divide each implementation's rate and p99
+by the corresponding Java reference value in the same block. Before
+measurement we chose descriptive bands of 0.90--1.10 for throughput and
+0.80--1.20 for p99. We allow a wider band for p99 because few observations
+determine the tail. These are exploratory tolerances, not service targets
+or statistical equivalence tests. We compare the median of the five ratios
+with the band and report individual ratios separately. The tuning control
+uses the inverse orientation, 32 workers divided by eight. We predict
+a throughput ratio above two at 64 slots and within the rate band at
+four. At 64 slots the 32-to-eight-worker p99 ratio is descriptive only.
+We expect each unconstrained implementation to reach at least
+28 concurrent calls with spare capacity and four under saturation.
