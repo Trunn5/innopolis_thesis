@@ -52,7 +52,7 @@ Boshchenko and Mashikhina at Volgograd State University compare Java platform an
 
 \section{Conclusion}
 
-The literature provides the concepts needed for the benchmark: bounded pools create queueing, virtual threads can separate blocking waits from carrier-thread occupancy, dependency caps impose an independent service limit, and tail latency reveals saturation. In the sources reviewed, I found no comparison combining all five models with one request workflow, contrasting ratios of worker capacity to dependency slots, and a bounded observation of fan-out timeout propagation. The benchmark therefore focuses on four observable gaps: which resource saturates first, how p95 and p99 vary across queueing regimes, whether models reach the dependency cap under blocking and non-blocking waits, and what an immediate cancellation-propagation snapshot can show without claiming quiescent release. These gaps motivate the scenarios and metrics in the next chapters.
+A capacity bound predicts how many calls could complete per second. It cannot tell a team why slots remain idle. Too few clients and too few workers can produce the same peak occupancy, yet only one case should respond to a larger pool. Even at equal rates, scheduling can redistribute delay among requests. The studies reviewed leave open how to distinguish these explanations across the five implementations under comparable client contracts. The next chapters vary worker capacity at fixed slot limits, examine the slowest requests and check whether reported successes meet a common deadline.
 
 
 \vspace{0.5em}\noindent\rule{\textwidth}{0.5pt}\vspace{0.5em}
