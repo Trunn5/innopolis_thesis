@@ -644,7 +644,7 @@ Kotlin & 3312 & 1958 & 1583 & 57.38 / 9.64 \\
 
 Table~\ref{tab:deadline-audit} scores each audit run twice. Of 1,653
 Scala successes, only 170 arrived before 23 ms. Kotlin had 375 timely
-successes out of 1,958 reported successes. ZIO had no late successes,
+successes out of 1,958 reported successes. Pooling the five runs per adapter, the timely fraction among reported successes was therefore 10.3\% for Scala and 19.2\% for Kotlin. The same calculation gives 95.2\% for platform threads, 83.3\% for virtual threads and 100\% for ZIO. This conditional fraction describes the reliability of the success label. It excludes timeouts and failures, so it cannot tell a caller how often an attempt will succeed on time. ZIO had no late successes,
 consistent with its explicit elapsed-time check. Applying the same
 cutoff left every median timely share below 10\%. For example, the Kotlin median is 9.64\%, while pooling 375 timely successes across 3,312 attempts gives 11.32\%. The former describes the middle run and the latter weights each attempt equally. The large differences
 in reported success therefore depend heavily on the outcome definition.
@@ -698,7 +698,9 @@ platform threads. Java 8 and Java 32 are platform pools.}
 With 64 slots, expanding the Java pool from eight to 32 gave a median
 throughput ratio of 3.992. The five ratios ranged from 3.922 to 4.027.
 With four slots the median was 0.990 and the range was 0.908--1.148.
-Both median predictions held. In every run with spare capacity the
+Both median predictions held. Four of five ratios at four slots fell within the predicted band. With 64 slots, median run p99 fell from 116.7 to 30.1~ms. At four slots it changed from 222.4 to 228.1~ms. Here the median run-average delay from arrival to task start fell from 151.36 to 0.06~ms, while the interval from service submission to admission rose from 25.71 to 183.03~ms. The larger pool moved the wait downstream without a corresponding drop in p99. These are separate medians of means, so their sum cannot reconstruct a percentile.
+
+In every run with spare capacity the
 constrained pool reached eight active calls and the other paths reached
 32. With four slots every run peaked at four. Excluding the small-pool
 control, mean occupancy ranged from 31.26 to 31.85 at 64 slots and
@@ -737,6 +739,29 @@ In the second block Kotlin held a slot for 23.44~ms on average and
 Java for 26.83~ms. Both kept almost all four slots busy. This difference
 in holding time accounts for the rate gap without establishing a
 scheduling advantage for Kotlin.
+
+\subsection{Time from publication to observation}
+
+A small difference outside the service can be hard to see in total throughput. In an exploratory analysis, we subtracted the Java reference run's mean time from publication to observation from the corresponding mean for each alternative in the same block. Table~\ref{tab:observation} gives the median of those five differences for each setting.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{lrrrr}
+\hline
+Client and slots & Virtual & Scala & ZIO & Kotlin \\
+\hline
+Synchronous, 64 & 70 & 23 & 33 & 17 \\
+Synchronous, 4 & 89 & 40 & 92 & 54 \\
+Asynchronous, 64 & 46 & 7 & 152 & 22 \\
+Asynchronous, 4 & 97 & 42 & 184 & 95 \\
+\hline
+\end{tabular}
+\caption{Median paired difference in microseconds. Positive values indicate later observation than in the Java reference for that API.}
+\label{tab:observation}
+\end{table}
+
+At 64 slots with the asynchronous API, ZIO's differences ranged from 113 to 191 microseconds across the five blocks. Scala's ranged from $-4$ to 31. The interval includes resumption, delivery and waiting for the coordinator to observe the result. It cannot isolate scheduler overhead. The analysis uses the same trials and adds no independent replication.
 
 \subsection{Process costs}
 
@@ -777,7 +802,7 @@ and~\ref{tab:threads}). In the paired series the synchronous Java
 pool and virtual threads had similar CPU time per completion but
 different peak RSS and thread counts (Table~\ref{tab:contracts}).
 
-\textbf{RQ3.} With four workers, virtual threads had p95 and p99 of
+\textbf{RQ3.} In the small-pool scenario, only the four bounded adapters used four workers each. Virtual threads bypassed that pool and had p95 and p99 of
 57.96 and 58.63 ms. The bounded paths had 864.81--1,035.26 and
 866.62--1,420.82 ms respectively. At eight permits and with $P=64$ for bounded adapters, the
 ranges across all five narrowed to 433.29--434.40 and 435.29--436.86 ms.

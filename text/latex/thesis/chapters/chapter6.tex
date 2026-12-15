@@ -1,29 +1,28 @@
 \chapter{Conclusion}
 \label{chap:conclusion}
 
-This thesis compared five concurrency models for the same JVM backend request:
+This thesis compared five implementations of the same JVM backend request using
 platform threads, virtual threads, Scala \texttt{Future}, ZIO fibers, and
 Kotlin coroutines. The benchmark used a shared CPU task within each series, a controlled
 in-process service, a fixed population of closed-loop clients, and a separate fan-out timeout matrix.
 The original matrices contain five runs per cell. The follow-ups test
 worker limits, timing boundaries and the scheduling of Scala requests.
 
-To locate the first limit, compare the number of active calls with the
+To locate a potential limit, compare the number of active calls with the
 client count and service cap, then change the worker budget at fixed
-service capacity. In the selected pool-bound cell, virtual threads reached a median
+service capacity. If two budgets coincide, vary each alone and both together. Increasing either one alone can leave throughput unchanged. In the selected pool-bound cell, virtual threads reached a median
 1,181.9 requests per second with p99 58.6 ms, while the other blocking paths
 remained near 74 requests per second with p99 from 0.87 to 1.42 seconds. In
 the selected stub-bound cell, all models converged near 149 requests per
-second and p99 near 0.44 seconds. The dependency determined capacity at that setting. The non-blocking control further showed that an
+second and p99 near 0.44 seconds. The configured slot count limited concurrency. This observation alone cannot diagnose saturation of a real database. The non-blocking control further showed that an
 asynchronous adapter can avoid the platform baseline's worker occupancy, but
 the comparison remains adapter-specific.
 
 In the follow-up, enlarging the platform pool from four to 64 workers
-closed the throughput gap. Both Java implementations then reached 64 active
+reduced the gap to at most 4.5\% in six paired blocks. Both Java implementations then reached 64 active
 calls, with median JVM-wide platform-thread counts of 85 for the large
 pool and 22 for virtual threads. A team facing a worker shortage should
-compare pool sizing with a change in waiting strategy. Keep an explicit bound at a capped dependency
-even when the runtime can create many logical tasks. Treat timeout and
+compare pool sizing with a change in waiting strategy. Test whether a separate admission limit improves timely completion before adopting it. Treat timeout and
 cancellation behavior as a property of the concrete composition and client,
 and verify resource release after quiescence.
 
@@ -34,7 +33,7 @@ reached 32 calls at 64 slots and four at four slots. In ten additional
 Java control runs the eight-worker pool peaked at eight and four calls,
 respectively. Within each API,
 median throughput ratios to the Java reference ranged from 0.989 to
-1.005. Individual comparisons were sensitive to changes in actual slot
+1.005. At 64 slots the tuned paths kept an average of 31.26 to 31.85 calls active out of 32 clients. With so little time outside the service, throughput mostly reflects slot holding time. This test has little power to distinguish scheduling costs. A follow-up should shorten the wait relative to computation. Individual comparisons were sensitive to changes in actual slot
 holding time. For a synchronous client with spare capacity, virtual
 threads reduced the median peak number of platform threads from 38
 to 15 while peak RSS rose from 62.3 to 76.7~MiB. A team should compare
@@ -53,7 +52,7 @@ before choosing a different runtime.
 At a 23 ms deadline, the Scala and Kotlin adapters reported success
 for more than half of attempts at the median. Fewer than one in ten
 attempts succeeded before that deadline at the median for any adapter.
-Use a common elapsed-time cutoff when comparing client libraries.
+Among reported successes pooled across five runs, only 10.3\% for Scala and 19.2\% for Kotlin met the cutoff. Compare client libraries with a common clock and an explicit denominator.
 
 The study meets its objective for the tested configurations. Its empirical
 contribution is to distinguish three explanations for a throughput limit

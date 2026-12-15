@@ -3,6 +3,8 @@
 
 \section{Interpretation of the comparison}
 
+A peak count alone cannot identify a queue. Eight clients can occupy at most eight slots even with abundant workers. With 64 slots, eight blocking workers can produce the same peak with 32 clients. Adding workers should raise occupancy only in the second case. A team can test this prediction at fixed client count and slot limit. If occupancy rises, it should also check whether p99 falls. Even that check excludes failed requests, so a separate audit counts timely successes among all attempts.
+
 The central result is a change in the first bottleneck. In the pool-bound
 scenario the dependency offers more capacity than the four-worker blocking
 pool can expose. Virtual threads move the first bottleneck away from that
@@ -177,12 +179,16 @@ from submission to admission, even when the timer has yet to see the call.
 
 \section{Practical significance}
 
-The practical contribution is a decision procedure for a backend team. If the
+Two limits can bind together. With eight workers and eight permits the Java sweep gave 148.07 requests per second. Raising only the permit count to 128 gave 147.52. Raising only the worker count to 64 gave 147.53. Raising both gave 1,173.89. The near-zero permit wait at the starting point would have missed the second constraint.
+
+In a controlled test, hold the client population and workload fixed. Vary each budget separately and then both together. Compare queue times, throughput and p99 at every step. Test any proposed admission policy under comparable incoming traffic before drawing conclusions about users.
+
+If the
 service uses blocking clients and the application worker pool is the first
 limit, virtual threads or a correctly composed non-blocking adapter may expose
 more of the downstream capacity. If the dependency cap is already the first
 limit, changing the concurrency abstraction is unlikely to increase throughput.
-The team should tune the dependency limit and monitor tail latency. If cancellation is part of a fan-out request, the
+The team can test a different admission limit and monitor tail latency. If cancellation is part of a fan-out request, the
 team must test the concrete client and resource-release behavior instead of
 assuming that a timeout automatically returns every permit.
 
