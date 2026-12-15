@@ -5,7 +5,7 @@ JVM backend services can use platform threads, virtual threads, futures,
 fibers, or coroutines to express the same request workflow. A throughput
 number alone does not show which resource limits the service or whether a
 timeout reaches parallel child calls. This thesis presents a reproducible
-closed-loop benchmark of five models: a bounded platform-thread pool, Java
+closed-loop benchmark of five implementations using a bounded platform-thread pool, Java
 virtual threads, Scala \texttt{Future}, ZIO fibers, and Kotlin coroutines.
 
 The benchmark uses a controlled in-process service. The study includes
@@ -19,7 +19,7 @@ The measurements show a clear capacity distinction. With 64 clients, a 50 ms del
 requests per second at the median. The four other implementations each use
 a pool of four blocking workers. They serve about 74 requests per second with p99
 latencies around 0.87--1.42 seconds. In 18 additional Java runs, raising
-the platform pool to 64 workers closed the throughput gap. The large pool
+the platform pool to 64 workers reduced the gap to at most 4.5\% across six pairs. The large pool
 and virtual threads reached the same peak of 64 active calls with median
 JVM-wide platform-thread counts of 85 and 22, respectively.
 With eight service slots the measured rate levelled off near 149
@@ -33,12 +33,12 @@ were below 10\%, even though Scala and Kotlin reported over 50\%
 success. Child release times remain unknown.
 
 With 32 clients and 64 slots, increasing the Java pool from eight to
-32 workers raised throughput by a factor of 3.99. At four slots the
-ratio was 0.99. Within each client contract all five implementations
+32 workers gave a median paired rate ratio of 3.99. At four slots the
+median was 0.99. Within each client contract all five implementations
 achieved similar median paired rates, despite different process costs.
 For synchronous calls with spare capacity, virtual threads used fewer
 platform threads than the tuned pool but had higher peak resident memory.
-The findings apply to closed-loop workloads on one host.
+These closed-loop tests ran on one host. With over 31 of 32 clients in the service on average at 64 slots after tuning, similar rates reveal little about scheduling costs on workloads with shorter waits.
 
 \noindent\textbf{Keywords:} JVM, concurrency, virtual threads, Scala Future,
 ZIO, Kotlin coroutines, tail latency, cancellation, benchmark reproducibility.
