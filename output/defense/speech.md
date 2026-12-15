@@ -18,7 +18,7 @@ On the right, a worker has already started your request. Eight other requests ho
 
 This distinction matters during a migration to Java virtual threads. A worker pool may have protected a database by limiting how many queries reached it. Removing that protection can increase delays.
 
-I found no study comparing all five models while varying worker and service limits independently. I expected freeing workers to help when the service had spare capacity. Once all slots stayed busy, I expected similar throughput across models.
+In the studies I reviewed, I found no comparison of all five models with separate controls for both limits. I expected freeing workers to help when the service had spare capacity. Once all slots stayed busy, I expected similar throughput across models.
 
 ## 5. My benchmark for five JVM models · 2:05–2:45
 
@@ -26,64 +26,66 @@ I built a benchmark on the Java Virtual Machine. The store is an illustration. T
 
 Each active call takes one slot. I measured slot use and waiting time alongside completed requests per second and p99 latency. Within each run, about 99 percent of successful requests finished within that time.
 
-## 6. How each model waits · 2:45–3:20
+## 6. How the original adapters wait · 2:45–3:20
 
-Look at the direct call column. I gave four implementations the same fixed worker budget. A blocking call holds a worker even in ZIO or Kotlin. Virtual threads bypass this application pool.
+In this table, look at the direct call column. I gave four implementations the same fixed worker budget. Even a fiber or coroutine holds a worker if it calls blocking code directly. Virtual threads bypass this application pool.
 
-In the asynchronous test, the service runs calls on its own threads. Scala can resume work through a callback. ZIO and Kotlin can suspend the task while another request uses the worker.
+These are deliberately constrained implementations. I will also show what happens when each model can use a more suitable way to wait.
 
-## 7. Two tests move the bottleneck · 3:20–3:55
+## 7. Two scenarios, two bottlenecks · 3:20–3:55
 
-There are 64 clients. Each waits for its response before sending another request. A call takes 50 milliseconds once it gets a slot.
+There are 64 clients. Each waits for its response before sending another request. A call takes about fifty milliseconds once it gets a slot.
 
-The orange numbers show the predicted limits. Both settings change between rows. To isolate pool size, I later varied it at each service limit. The initial runs had one second of warm-up and two seconds for submissions, followed by time to finish outstanding requests.
+The orange numbers show the predicted limits. Both settings change between rows. I later varied pool size at each service limit. I used one second of warm-up, two seconds for submissions and time to finish outstanding requests.
 
-## 8. Four workers limit throughput · 3:55–4:35
+## 8. Four workers limit throughput · 3:55–4:30
 
-At fifty milliseconds per call, four workers could ideally finish eighty requests per second. The four short bars are close to seventy-four. Virtual threads reached 64 active calls and about 1,182 requests per second.
+With four blocking workers, I predicted about eighty requests per second. The four short bars are close to seventy-four. Virtual threads reached 64 active calls and about 1,182 requests per second.
 
-The last column raises another question. Scala had a higher p99 than every other fixed pool in all five runs. Each Scala run had only about two hundred completions, so I investigated that result separately. First, could we close the throughput gap by simply increasing the pool?
+That looks like a sixteenfold advantage. But one path could use sixteen times as many slots. Could we get similar throughput just by changing a setting?
 
-## 9. A larger Java pool closes the gap · 4:35–5:20
+## 9. A larger Java pool closes the gap · 4:30–5:10
 
-I tested all six orders of these three configurations. The large pool and virtual threads both reached 64 active calls. Their largest difference in throughput was about four and a half percent. Across the whole process, the corresponding platform thread counts were 85 and 22.
+I tested all six orders of these three configurations. The large pool and virtual threads both reached 64 active calls. Their largest paired throughput difference was four and a half percent. The JVM used about 85 platform threads for the large pool and 22 for virtual threads.
 
-Could the short window explain the similar rates? I repeated the comparison in six longer pairs and counted completions in the middle ten seconds. The gap stayed below zero point six percent in every pair. That supports the same conclusion without establishing statistical equivalence.
+With just eight service slots, all five original implementations handled about 149 requests per second. A larger pool could move the queue without making the page faster.
 
-## 10. Throughput levels off at the first limit · 5:20–6:10
+## 10. How should each implementation wait? · 5:10–6:00
 
-I tested six Java pool sizes, from four to ninety-six workers, at both service limits. On the left, the green line flattens at 64 workers because there are only 64 clients. The orange line flattens at eight because there are only eight slots.
+What if each team can use its usual tools? I ran a second experiment with 32 clients. With a blocking client, Scala gets dedicated workers. ZIO and Kotlin move blocking calls to their I/O pools.
 
-Now look at the right. With eight slots, increasing the pool from eight to 64 raised the average time waiting for a slot from almost zero to 343 milliseconds. The p99 barely changed. This suggests that more of the waiting now happens at the service boundary.
+For an asynchronous client I built a timer-based simulator. One timer manages pending calls and separate threads publish results. Java can now compose stages. Fibers and coroutines can suspend.
 
-## 11. Eight slots limit all five models · 6:10–6:50
+I tested both interfaces at two service limits, in five randomized blocks. Each configuration ran in a fresh JVM.
 
-Here the fixed pools have 64 workers. All five models complete about 149 requests per second with similar p99 values.
+## 11. What remains after tuning? · 6:00–6:45
 
-I then tested Scala, ZIO and Kotlin with eight and sixteen workers at the same eight slots. Their rates remained close. Their tails diverged. Scala’s p99 rose to about seven hundred milliseconds while ZIO and Kotlin stayed near 437. So knowing the service limit helps predict throughput. It tells us less about slow responses.
+With 64 slots, the five tuned implementations reached 32 active calls. Within each API, median paired rates were close to the Java reference. That does not establish equivalence.
 
-## 12. Tracing slow Scala requests · 6:50–7:40
+The bottom row tests the prediction. I increased the blocking Java pool from eight to 32. I predicted more than twice the throughput with spare slots and a change within ten percent at four slots. The measured ratios were 3.99 and 0.99.
 
-For slow Scala requests, the call took about 54 milliseconds. Recording success could take hundreds more.
+## 12. How many platform threads did each use? · 6:45–7:25
 
-I combined computation and the call into one task. The delay persisted. Running the final callback immediately then cut p99 from about sixteen hundred and fifty to eight hundred and seventy milliseconds. Typical requests got slightly slower. Throughput hardly changed.
+Look at the first two rows on the left. With a blocking client, the Java pool peaked at 38 platform threads and the virtual implementation at 15, using median peaks. But peak resident memory went up from 62 to 77 mebibytes. CPU time per completion was close.
 
-The original chain still had an intermediate scheduling step. There, the same change made p99 worse in five of six pairs.
+Memory includes startup. These are whole processes, including the simulator. Counting threads alone would have given the wrong answer about memory.
 
-## 13. When does asynchronous waiting help? · 7:40–8:10
+## 13. Was Kotlin 12% faster than Java? · 7:25–8:10
 
-I kept the same 32 clients, eight pool workers and twenty millisecond delay. With spare capacity, moving the call to a separate executor and resuming asynchronously nearly quadrupled throughput for Scala, ZIO and Kotlin. The platform adapter still waited on a worker. Virtual threads already handled all clients. With only four slots, nobody gained much.
+At four slots, dividing the separate median rates suggests Kotlin was twelve percent faster. Now look at the five paired comparisons. Only the second had a large gap. Both clients kept the slots busy, but each Kotlin call held a slot for about three milliseconds less on average.
 
-## 14. When do timed-out calls release slots? · 8:10–8:45
+The median paired ratio was almost exactly one. I cannot explain why the actual delay shifted. I kept all runs, including the unusual pair.
 
-With a fifteen millisecond budget for fifty millisecond calls, every run showed a cancellation attempt. Release times remain unknown.
+## 14. Did successful requests meet the deadline? · 8:10–8:45
 
-Separately, twenty millisecond calls had a budget of twenty-three. Scala and Kotlin reported over half of requests as successful at the median. Under ten percent succeeded on time by the same measure.
+A successful response can still arrive too late. In a separate test, I gave each request twenty-three milliseconds. Scala and Kotlin reported over half as successful. When I checked elapsed time, the median share of timely successes per run was below ten percent for both adapters.
+
+In the earlier timeout test I observed cancellation attempts. I could not tell when the child calls actually released their slots.
 
 ## 15. Where should we limit concurrency? · 8:45–9:30
 
-Back at the store, I would measure worker activity alongside the time spent waiting for database connections. If workers fill first, compare a larger pool with virtual threads or asynchronous waiting. If connections fill first, limit concurrent calls and check how long customers wait.
+Back at the store, I would measure worker activity, connection use and time spent in each queue. If workers fill first, compare tuning the pool with changing how requests wait. If connections fill first, limit concurrent calls and check how long customers wait.
 
-My contribution is a benchmark that tests these explanations before a team commits to a migration. The next step is to repeat the comparison with a real database and traffic that keeps arriving as responses slow down.
+The benchmark gives the team a way to test those explanations before migrating. The next step is to repeat the comparison with a real database and traffic that keeps arriving as responses slow down.
 
 Thank you. I welcome your questions.

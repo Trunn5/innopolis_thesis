@@ -98,9 +98,10 @@
   == My benchmark for five JVM models
 
   #v(18pt)
-  #flow([#emph[Clients] \ #note[Repeat requests]],
-        [#emph[JVM adapter] \ #note[Same task]],
-        [#emph[Simulated service] \ #note[Delay and slots]])
+  #text(size:19pt,grid(columns:(1fr,auto,1.2fr,auto,1fr),row-gutter:6pt,
+    align:(_,y)=>if y==0 {center+horizon} else {center+top},
+    emph[Closed-loop clients],arrow,emph[JVM concurrency model],arrow,emph[Simulated service],
+    note[Fixed concurrency],[],note[Same workload],[],note[Configurable delay \ and capacity]))
   #v(15pt)
   #align(center)[#text(size:30pt,fill:accent)[↓]]
   #align(center)[#point[Shared measurements]]
@@ -109,7 +110,7 @@
 ]
 
 #slide[
-  == How each model waits
+  == How the original adapters wait
 
   #v(10pt)
   #set text(size:19pt)
@@ -121,12 +122,14 @@
     [Scala Future],[Worker waits],[Callback],
     [ZIO fibers],[Worker waits],[Fiber suspends],
     [Kotlin coroutines],[Worker waits],[Coroutine suspends])
+  #v(26pt)
+  #align(center)[#point[Can the worker process another request while waiting?]]
 ]
 
 #slide[
-  == Two tests move the bottleneck
+  == Two scenarios, two bottlenecks
 
-  64 clients, 50 ms per call
+  64 clients, 50 ms per call, blocking mode
   #v(25pt)
   #let count(n,label,limited:false) = [
     #text(size:38pt,weight:"bold",fill:if limited {orange} else {accent})[#n] \ #note[#label]
@@ -164,7 +167,7 @@
   #let data = metric=>series("io-pool-bound",metric)
   #bars(names,data("throughput_rps"),1200,data("p99_ms").map(x=>int(calc.round(x))),[p99 (ms)],hi:(1,))
   #v(23pt)
-  #point[Peak calls rose from 4 to 64.]
+  #point[Only virtual threads bypassed the four-worker pool.]
 ]
 
 #slide[
@@ -180,86 +183,114 @@
 ]
 
 #slide[
-  == Throughput levels off at the first limit
+  == How should each implementation wait?
 
-  #import "pools.typ": plots
-  #plots
-  #note[Java, 64 clients, 50 ms per call. Medians of five runs per point.]
-]
-
-#slide[
-  == Eight slots limit all five models
-
-  #note[64 clients, fixed pools of 64 where applicable]
-
-  #let data = metric=>series("io-stub-bound",metric)
-  #bars(names,data("throughput_rps"),160,data("p99_ms").map(x=>calc.round(x,digits:1)),[p99 (ms)])
-  #v(9pt)
-  #point[At 8 or 16 workers, Scala p99 reached 692–703 ms.]
-]
-
-#slide[
-  == Tracing slow Scala requests
-
-  #note[Four workers · median run p99 in ms · six pairs per design]
+  #note[32 clients, 20 ms nominal delay, 64 or 4 slots. Five randomized blocks.]
   #v(10pt)
-  #let pair = csv("/output/panel/scala-summary.csv",row-type:dictionary)
-  #let med(v,key) = {
-    let a = pair.filter(r=>r.variant==v).map(r=>float(r.at(key))).sorted()
-    int(calc.round((a.at(2)+a.at(3))/2))
-  }
-  #grid(columns:(165pt,1fr,65pt,1fr,65pt),align:(left,left,right,left,right),row-gutter:16pt,column-gutter:8pt,
-    note[Final callback],note[Fused task],[],note[Original chain],[],
-    ..("pool","inline").enumerate().map(((i,v))=>{
-      let value = med(v,"p99_ms")
-      let chain = med("chain-"+v,"p99_ms")
-      let bar(x) = rect(width:100%*x/1800,height:21pt,fill:(accent,teal).at(i))
-      ([#(("Pool queue","Inline").at(i))],bar(value),emph(str(value)),bar(chain),emph(str(chain)))
-    }).flatten())
-  #v(22pt)
-  #point[Only the fused task improved consistently.]
-  #v(7pt)
-  #note[Fused p50 rose from 812 to 859 ms. All four rates stayed near 74 requests/s.]
-]
-
-#slide[
-
-  == When does asynchronous waiting help?
-
-  #note[Throughput ratio · 32 clients, 8 pool workers, 20 ms per call]
+  #set text(size:18pt)
+  #table(columns:(1fr,1.42fr,1.42fr),inset:8pt,stroke:(bottom:0.6pt+faint),
+    fill:(_,y)=>if y==0 {soft},
+    [*Implementation*],[*Blocking client*],[*Async client*],
+    [Java platform],[32 workers],[Compose stages],
+    [Java virtual],[Thread per request],[Park on completion],
+    [Scala Future],[32 dedicated workers],[Bridge to Future],
+    [ZIO fibers],[attemptBlocking],[fromCompletionStage],
+    [Kotlin coroutines],[Dispatchers.IO],[Suspend with await])
   #v(12pt)
-  #let rows = csv("/output/panel/cases-summary.csv",row-type:dictionary)
-  #let rates = (m,k)=>float(rows.find(r=>r.case==k and r.model==m).throughput_rps)
-  #let gain = (m,a,b)=>str(calc.round(rates(m,b)/rates(m,a),digits:2))+"×"
-  #grid(columns:(175pt,1fr,80pt,104pt),align:(left,left,right,right),row-gutter:12pt,
-    note[Async / direct],note[64 slots],[],note[4 slots],
-    ..models.enumerate().map(((i,m))=>{
-      let value = rates(m,"async")/rates(m,"base")
-      (text(size:19pt,names.at(i)),rect(width:100%*value/4.2,height:17pt,fill:if i < 2 {accent} else {teal}),emph(gain(m,"base","async")),gain(m,"cap","cap_async"))
+  #note[One timer handles all pending async calls. Two threads publish results.]
+]
+
+#let paired = csv("/benchmark/evidence/paired/summary.csv",row-type:dictionary)
+#let impl = ("java","virtual","scala","zio","kotlin")
+#let value(m,a,n,k) = float(paired.find(r=>r.model==m and r.api==a and r.slots==str(n)).at(k))
+#let rounded(x) = str(int(calc.round(x)))
+#let pairs = csv("/benchmark/evidence/paired/pairs.csv",row-type:dictionary)
+#let tuning(n) = {
+  let r = pairs.find(r=>r.denominator=="small" and r.slots==str(n) and r.metric=="rps")
+  str(calc.round(float(r.median),digits:2))+"×"
+}
+
+#slide[
+  == What remains after tuning?
+
+  #note[64 slots, 32 closed-loop clients. Five-run medians within each API. Pool sizes vary.]
+  #v(8pt)
+  #set text(size:18pt)
+  #table(columns:(1.3fr,1fr,1fr,1fr,1fr),align:(left,right,right,right,right),
+    inset:7pt,stroke:(bottom:0.6pt+faint),
+    fill:(_,y)=>if y==0 {soft},
+    [*Client API*],table.cell(colspan:2,align:center)[*Blocking*],table.cell(colspan:2,align:center)[*Asynchronous*],
+    [Implementation],[req/s],[p99 (ms)],[req/s],[p99 (ms)],
+    ..impl.enumerate().map(((i,m))=>{
+      (names.at(i),..("sync","async").map(a=>(
+        emph(rounded(value(m,a,64,"rps"))),str(calc.round(value(m,a,64,"p99_ms"),digits:1))
+      )).flatten())
     }).flatten())
-  #v(11pt)
-  #point[At four slots, throughput barely changed.]
+  #v(9pt)
+  #emph[Java throughput with 32 vs. 8 blocking workers]
+  #v(3pt)
+  #grid(columns:(1fr,1fr),
+    point[64 slots: #tuning(64)],point[4 slots: #tuning(4)])
 ]
 
 #slide[
+  == How many platform threads did each use?
 
-  == When do timed-out calls release slots?
+  #note[Median JVM-wide peaks with 32 clients and 64 slots]
+  #v(12pt)
+  #grid(columns:(148pt,1fr,44pt,18pt,1fr,44pt),align:(left,left,right,left,left,right),
+    column-gutter:8pt,row-gutter:14pt,
+    [],emph[Blocking client],[],[],emph[Async client],[],
+    ..impl.enumerate().map(((i,m))=>{
+      let bars = ("sync","async").enumerate().map(((j,a))=>{
+        let v = value(m,a,64,"peak_threads")
+        (rect(width:100%*v/70,height:17pt,fill:(accent,teal).at(j)), emph(rounded(v)))
+      }).flatten()
+      (names.at(i),bars.at(0),bars.at(1),[],bars.at(2),bars.at(3))
+    }).flatten())
+  #v(14pt)
+  #note[Peak RSS for blocking Java calls rose from 62 MiB (pool) to 77 MiB (virtual).]
+]
 
-  Expected duration without cancellation
-  #v(22pt)
-  #align(center)[#block(width:520pt,height:105pt)[
-    #place(top+left,dx:-16pt)[#note[0 ms]]
-    #place(top+left,dx:68pt)[#text(size:17pt,fill:orange,weight:"bold")[15 ms parent deadline]]
-    #place(top+right,dx:15pt)[#note[50 ms nominal delay]]
-    #for i in range(4) {
-      place(top+left,dy:33pt+16pt*i,line(length:520pt,stroke:(paint:accent,thickness:3pt,dash:"dashed")))
-    }
-    #place(top+left,dx:156pt,dy:23pt,line(angle:90deg,length:71pt,stroke:2pt+orange))
-  ]]
-  #align(center)[#point[All 25 original runs showed a cancellation attempt.] \
-  #note[Release times remain unknown.] ]
-  #v(10pt)
-  #align(center)[#note[Separate test · 20 ms calls, 23 ms budget · median timely share below 10%]]
+#slide[
+  == Was Kotlin 12% faster than Java?
+
+  #note[Asynchronous client, four slots. Each column pairs two runs in the same block.]
+  #v(17pt)
+  #let row = pairs.find(r=>r.numerator=="kotlin" and r.api=="async" and r.slots=="4" and r.metric=="rps")
+  #let runs = csv("/benchmark/evidence/paired/runs.csv",row-type:dictionary)
+  #let hold(m,i) = calc.round(float(runs.find(r=>r.model==m and r.api=="async" and r.slots=="4" and r.block==str(i)).hold_ms),digits:1)
+  #let line(label,fn) = (label,..range(1,6).map(i=>text(fill:if i==2 {orange} else {ink},str(fn(i)))))
+  #set text(size:19pt)
+  #grid(columns:(220pt,1fr,1fr,1fr,1fr,1fr),align:(left,right,right,right,right,right),row-gutter:14pt,
+    ..line(emph[Block],i=>i),
+    ..line([Java slot time (ms)],i=>hold("java",i)),
+    ..line([Kotlin slot time (ms)],i=>hold("kotlin",i)),
+    ..line(emph[Kotlin / Java rate],i=>calc.round(float(row.at("b"+str(i))),digits:3)))
+  #v(25pt)
+  #point[The median paired rate ratio was #calc.round(float(row.median),digits:3).]
+  #v(7pt)
+  #note[Separate medians were 168.5 and 150.7 requests/s. Only block 2 showed a large gap.]
+]
+
+#slide[
+  == Did successful requests meet the deadline?
+
+  #note[20 ms calls, 23 ms budget. Median share of all requests in five runs.]
+  #v(20pt)
+  #let audits = csv("/output/panel/deadline-summary.csv",row-type:dictionary)
+  #let share(m,k) = {
+    let v = audits.filter(r=>r.model==m).map(r=>float(r.at(k))).sorted().at(2)
+    str(calc.round(v,digits:2))+"%"
+  }
+  #grid(columns:(1fr,1fr,1fr),align:(left,right,right),row-gutter:18pt,
+    [],emph[Reported success],emph[On time],
+    ..(2,4).map(i=>(
+      names.at(i),point(share(models.at(i),"success_pct")),
+      text(size:24pt,weight:"bold",fill:orange,share(models.at(i),"timely_pct"))
+    )).flatten())
+  #v(32pt)
+  #note[In a separate 15 ms test, all 25 runs recorded a cancellation attempt. We did not measure when the child calls released their slots.]
 ]
 
 #slide[
@@ -275,5 +306,5 @@
     [#point[Worker pool] #parbreak() Test a larger pool or a different waiting strategy.],
     [#point[Database connections] #parbreak() Limit calls and measure waiting time.])
   #v(24pt)
-  #align(center)[#emph[Check resource release after timeouts.]]
+  #align(center)[#emph[Measure queue time before the call and after it returns.]]
 ]

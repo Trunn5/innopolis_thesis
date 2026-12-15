@@ -44,7 +44,7 @@ I did not test competing admission policies. The eight-slot run shows that the q
 
 *Check against Chapter 2 §2.2 and Chapter 5 §§5.3 and 5.5.*
 
-## 8. Suppose an external load generator sends 200 requests per second into the eight-slot configuration for one minute. Which findings from slide 11 would you expect to survive, and what would you measure to test that expectation?
+## 8. Suppose an external load generator sends 200 requests per second into the eight-slot configuration for one minute. Which findings from the original eight-slot experiment would you expect to survive, and what would you measure to test that expectation?
 
 With one 50 millisecond call per request, eight slots still give an ideal long-run ceiling of 160 calls per second. Starting empty, 12,000 arrivals in a minute exceed the ideal 9,600 completions by at least 2,400. With unlimited buffering and no losses that is unfinished work at the cutoff. With admission limits it may include rejections or expirations. I would not carry over the 435 millisecond p99 or assume exactly 149 completions per second. I would timestamp scheduled arrivals independently of responses and track queue length, deadline goodput, rejections, timeouts and drain.
 
@@ -68,4 +68,26 @@ The benchmark tests whether effective waiting capacity predicts where the queue 
 
 ## 12. A team using Scala Future has one sprint to address slow requests and cannot migrate its stack. What concrete result of your thesis can the team use on Monday, how will it judge success, and what outcome would make you withdraw your recommendation?
 
-Slide 12 suggests checking whether a completed call sits in a queue before the caller learns the result. In a fused task, a short inline callback lowered p99 but raised p50. The original chain still had an intermediate continuation and p99 rose in five of six pairs. Test the actual callback graph. Avoid moving blocking work onto a completion thread. First log scheduling delay, connection acquisition time, active connections and request p99. In the small-pool test Scala used four of 128 slots. If the team sees that pattern, compare the current path with a dedicated blocking pool or an asynchronous client, keeping the dependency budget fixed. Agree on a target p99 and minimum timely completion rate before the test. I would withdraw the change if it simply shifts the queue to the database, increases timeouts or violates the downstream budget. The thesis gives a diagnostic test, not a production pool size.
+The original Scala trace suggests checking whether a completed call sits in a queue before the caller learns the result. In a fused task, a short inline callback lowered p99 but raised p50. The original chain still had an intermediate continuation and p99 rose in five of six pairs. Test the actual callback graph. Avoid moving blocking work onto a completion thread. First log scheduling delay, connection acquisition time, active connections and request p99. In the small-pool test Scala used four of 128 slots. If the team sees that pattern, compare the current path with a dedicated blocking pool or an asynchronous client, keeping the dependency budget fixed. Agree on a target p99 and minimum timely completion rate before the test. I would withdraw the change if it simply shifts the queue to the database, increases timeouts or violates the downstream budget. The thesis gives a diagnostic test, not a production pool size.
+
+# Comparing the client contracts
+
+## 13. Why give some implementations more workers?
+
+The first experiment asks what happens if four adapters call a blocking API on a small application pool. The second asks what a team can achieve with the same client contract if it can change executors. The tuned Java control is essential. I count the runtime workers as part of the process and keep the client count and service cap fixed. This tests complete implementations. It cannot isolate the cost of a language feature.
+
+## 14. Is your asynchronous client just another blocking pool?
+
+In the original control the simulator assigns a worker to each active call. In the later comparison one timer schedules expirations and two threads publish results. The timer admits the next request before publishing the previous result. This removes the sleeping worker per pending request. It still leaves scheduling and publication overhead. The test does not model a network stack.
+
+## 15. What happened to the queue when permit wait fell to zero?
+
+In the earlier four-slot control the virtual adapter reported 161 ms mean permit wait on direct calls and about zero after offloading. Both paths had p99 near 200 ms. The timer for permit wait started after the executor queue. In the new comparison I timestamp submission before admission, then measure holding, publication and observation separately. I cannot recover the old executor wait from the old permit counter.
+
+## 16. Are equal heap sizes and processor counts enough to show equal resource use?
+
+No. They set JVM parameters. They do not reserve CPU time or cap total resident memory. I report process CPU time per completion through drain, lifetime peak resident memory and peak platform threads during measurement. Runtime startup can affect memory. Process data include the simulated service. A deployment decision requires a real client under an enforced resource budget.
+
+## 17. How did you decide when two results were close?
+
+For each cap and contract I compared each implementation with the Java reference in the same execution block. I set descriptive bands of ten percent for rate and twenty percent for p99 before the measured series. The median of five paired ratios is the decision statistic. I also inspect each pair and the inner window. This does not establish statistical equivalence.
