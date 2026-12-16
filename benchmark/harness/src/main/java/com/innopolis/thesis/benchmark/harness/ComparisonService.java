@@ -18,7 +18,7 @@ public final class ComparisonService implements AutoCloseable {
     private final ArrayDeque<Request> waiting = new ArrayDeque<>();
 
     public ComparisonService(int limit, long delayMs) {
-        if (limit < 1 || delayMs < 1) throw new IllegalArgumentException();
+        if (limit < 1 || delayMs < 0) throw new IllegalArgumentException();
         this.limit = limit;
         this.permits = new Semaphore(limit, true);
         this.delay = TimeUnit.MILLISECONDS.toNanos(delayMs);
@@ -32,16 +32,28 @@ public final class ComparisonService implements AutoCloseable {
         private final CompletableFuture<Void> result = new CompletableFuture<>();
         private ScheduledFuture<?> alarm;
         public final long ready;
-        public long started, submitted, admitted, released, published;
+        public volatile long started, submitted, admitted, released, published;
         public String cpuThread, serviceThread, publishThread, completionThread;
         public int checksum;
+        public volatile long computed, fifo;
+        private final int iterations;
+        private final long input;
+        private final boolean detailed;
 
-        public Request(long ready) { this.ready = ready; }
+        public Request(long ready) { this(ready, ready, 100, false); }
+
+        public Request(long ready, long input, int iterations, boolean detailed) {
+            this.ready = ready;
+            this.input = input;
+            this.iterations = iterations;
+            this.detailed = detailed;
+        }
 
         public void compute() {
             started = System.nanoTime();
             cpuThread = thread();
-            checksum = mix(ready);
+            checksum = mix(input, iterations);
+            if (detailed) computed = System.nanoTime();
         }
 
         private void enter() {
@@ -72,6 +84,7 @@ public final class ComparisonService implements AutoCloseable {
         public CompletableFuture<Void> async() {
             submitted = System.nanoTime();
             timer.execute(() -> {
+                if (detailed) fifo = System.nanoTime();
                 waiting.addLast(this);
                 admit();
             });
@@ -108,9 +121,11 @@ public final class ComparisonService implements AutoCloseable {
         }
     }
 
-    public static int mix(long seed) {
+    public static int mix(long seed) { return mix(seed, 100); }
+
+    public static int mix(long seed, int iterations) {
         int value = (int) seed;
-        for (int i = 0; i < 100; i++) value = Integer.rotateLeft(value * 31 + i, 7);
+        for (int i = 0; i < iterations; i++) value = Integer.rotateLeft(value * 31 + i, 7);
         return value;
     }
 

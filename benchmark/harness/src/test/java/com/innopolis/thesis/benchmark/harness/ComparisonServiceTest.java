@@ -43,4 +43,27 @@ class ComparisonServiceTest {
             assertEquals(0, service.active());
         }
     }
+
+    @Test void detailedProbeSeparatesComputationAndTimerQueue() throws Exception {
+        try (var service = new ComparisonService(1, 0)) {
+            var r = service.new Request(System.nanoTime(), 17, 1000, true);
+            r.compute();
+            r.async().get(1, TimeUnit.SECONDS);
+            assertEquals(ComparisonService.mix(17, 1000), r.checksum);
+            assertTrue(r.ready <= r.started && r.started <= r.computed);
+            assertTrue(r.computed <= r.submitted && r.submitted <= r.fifo);
+            assertTrue(r.fifo <= r.admitted && r.admitted <= r.released);
+            assertTrue(r.released <= r.published);
+            assertEquals(0, service.active());
+        }
+    }
+
+    @Test void defaultRequestRetainsOriginalWorkload() {
+        try (var service = new ComparisonService(1, 20)) {
+            var r = service.new Request(42);
+            r.compute();
+            assertEquals(ComparisonService.mix(42, 100), r.checksum);
+            assertEquals(0, r.computed);
+        }
+    }
 }

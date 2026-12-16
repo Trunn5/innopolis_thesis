@@ -17,14 +17,18 @@ public final class ComparisonMain {
     private static final long SECOND = 1_000_000_000L;
 
     private static ComparisonAdapter adapter(String model, boolean async) {
+        return adapter(model, async, CLIENTS);
+    }
+
+    static ComparisonAdapter adapter(String model, boolean async, int workers) {
         return switch (model) {
-            case "scala" -> new ComparisonFuture(async);
+            case "scala" -> new ComparisonFuture(async, workers);
             case "zio" -> new ComparisonZio(async);
             case "kotlin" -> new ComparisonCoroutine(async);
             case "virtual", "java", "small" -> new ComparisonAdapter() {
                 final boolean virtual = model.equals("virtual");
                 final ExecutorService pool = virtual ? Executors.newVirtualThreadPerTaskExecutor()
-                        : Executors.newFixedThreadPool(async || model.equals("small") ? 8 : CLIENTS);
+                        : Executors.newFixedThreadPool(async || model.equals("small") ? 8 : workers);
 
                 public CompletableFuture<Void> submit(Request r) {
                     if (async && !virtual) {
