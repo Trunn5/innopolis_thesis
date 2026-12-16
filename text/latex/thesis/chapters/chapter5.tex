@@ -281,10 +281,9 @@ might block or perform substantial CPU work. Running such work on the
 completing thread could delay other completions. The test used short callbacks
 and a fixed population of clients.
 
-Construct validity is limited by the closed-loop load. Because a client waits
+The main comparison uses closed-loop load. Because a client waits
 before issuing its next request, the offered rate decreases when latency
-increases. The benchmark therefore measures fixed-concurrency capacity and
-tail behavior, not overload goodput. The immediate cancellation slot metric
+increases. These runs measure capacity and tail latency at fixed concurrency. The immediate cancellation slot metric
 also has a weaker meaning than a release timeline after all child tasks and
 stub workers become quiescent.
 
@@ -294,6 +293,6 @@ for a real HTTP, database, or messaging client, not replace a deployment-specifi
 
 \section{What remains for a stronger study}
 
-Repeat the matrix on a clean commit with a real client and randomized
-blocks. Add open-loop arrivals, admission and goodput measures, CPU and
-heap profiling, controlled child failure and a trace through cleanup.
+The open-loop pilot exposed a second feedback path. The schedule was independent of replies, but the generator shared CPU time with the application. When the generator skipped requests, the workload reaching the application became lighter. A fast p99 among completed requests could therefore coexist with poor delivery of planned demand. Individual passing runs cannot repair a missing comparison at the same offered rate.
+
+Before comparing implementations under open-loop load, isolate the generator, verify timing under both profiles and repeat the instrumentation checks. Extend the window after checking warm-up stability. At the observed 264--297 completions per second with eight mixed-workload clients, 30 seconds would yield about 7,920--8,910 completions if the rates held. That falls short of the 10,000 target. Further work should use real clients, variable service times and a trace through cancellation cleanup.

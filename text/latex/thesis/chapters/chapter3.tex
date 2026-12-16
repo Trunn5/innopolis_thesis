@@ -541,3 +541,22 @@ a throughput ratio above two at 64 slots and within the rate band at
 four. At 64 slots the 32-to-eight-worker p99 ratio is descriptive only.
 We expect each unconstrained implementation to reach at least
 28 concurrent calls with spare capacity and four under saturation.
+
+\section{Pilot for independently scheduled arrivals}
+\label{sec:arrival-pilot}
+
+The 827 runs above support the main comparison. A separate set of 171 JVM runs tests whether the harness can compare implementations as demand rises. The pilot uses one simulated call per request with a nominal delay of 20~ms and 64 service slots. The I/O profile uses 100 loop iterations. The mixed profile uses 2,402,716 iterations, calibrated to about 4~ms of CPU time in isolation. We kept this count across builds. The JVM saw eight processors. This setting did not reserve CPU time for the generator.
+
+The first build (C1) used one second each for warm-up and measurement. In the closed loop, 8, 64 or 128 clients submitted their next request after observing the previous outcome. In the open loop, a dedicated thread scheduled 400, 1,600 or 4,000 arrivals per second independently of completions. Each mode covered five implementations, two client interfaces and both profiles. Blocking Java and Scala used 32 workers. Extra runs used 64 workers at the two higher client counts and at every scheduled rate. This gives 68 closed-loop and 72 open-loop runs. Twelve further checks varied admission or instrumentation. One zero-delay check exercised the generator at 8,000 arrivals per second.
+
+\subsection{Accounting for every scheduled request}
+
+For arrival rate $\lambda$, request $i$ was due at $t_0+i/\lambda$, starting with $i=0$. If the next position was already due, the generator recorded a miss and skipped the expired position. A separate admission limit of 256 outstanding requests applied in the main pilot grid. A full admission budget caused immediate rejection. A rejected request reached the admission check, whereas a missed request never reached it.
+
+For each scheduled position, the log distinguishes a generator miss, rejection, error, unfinished request, late success or timely success. We counted a success as timely if the coordinator observed it strictly before 100~ms from the scheduled arrival. The denominator includes all scheduled positions. This diagnostic cutoff does not cancel work and is separate from the 23~ms fan-out audit. We allowed up to ten seconds after submissions stopped to observe outstanding requests.
+
+A run failed the delivery check if more than 0.1\% of positions were missed or inserted after their interval, or if the 99th percentile of generator wake-up delay exceeded one arrival interval. Late insertions remain in their actual outcome category. We retained failed runs for diagnosis. Passing this check establishes schedule fidelity only.
+
+\subsection{Follow-up checks}
+
+C2 shortened the generator's sleep intervals before submission. C3 added measurements of generator CPU time and queue depth. Each build used one second of warm-up and three seconds of measurement for nine checks. Two used closed-loop Java clients, six used asynchronous Java at the three scheduled rates under both profiles, and one used the zero-delay service. These builds and windows differ, so we report them separately. The reproduction package includes the event logs, source snapshots and validation scripts in the scaling pilot archive.

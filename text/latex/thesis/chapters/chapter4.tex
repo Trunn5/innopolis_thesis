@@ -782,7 +782,35 @@ comparison. Running \texttt{python3 -B scripts/compare\_summary.py}
 with \texttt{evidence/paired} as its argument from the benchmark
 directory validates the observations and rebuilds both derived tables.
 
+\section{Could the generator maintain the arrival schedule?}
+\label{sec:pilot-results}
+
+In C1, all 68 closed-loop runs passed the request accounting checks. With 64 clients and the I/O profile, blocking Java and Scala each reached 32 simultaneous calls with 32 workers and 64 calls with 64 workers. The control confirms that the harness can vary pool size independently of client count. Each run had fewer than 10,000 successes, the pilot target for interpreting p99. We therefore do not use these short runs to rank implementations.
+
+\begin{table}[htbp]
+\centering
+\begin{tabular}{rrrr}
+\hline
+Planned requests/s & Runs & Passed & Failed \\
+\hline
+400 & 24 & 6 & 18 \\
+1,600 & 24 & 1 & 23 \\
+4,000 & 24 & 2 & 22 \\
+\hline
+Total & 72 & 9 & 63 \\
+\hline
+\end{tabular}
+\caption{Arrival timing checks in the C1 open-loop grid. Each observation is a JVM run. The twelve sensitivity checks and the zero-delay probe are excluded.}
+\label{tab:pilot-delivery}
+\end{table}
+
+Only nine runs met the timing criteria in Table~\ref{tab:pilot-delivery}. Of the thirteen additional open-loop checks, one passed. The zero-delay probe missed 50 of 8,000 positions. These counts describe the generator's ability to supply demand. They cannot establish an application failure rate.
+
+C2 missed 14 of 24,000 positions with zero delay and passed the probe. Yet with the mixed workload at 1,600 requests per second, it missed 3,029 of 4,800 positions. The application never received those requests. C3 missed 29 of 24,000 positions in the probe, exceeding the tolerance. Each follow-up build passed two of its six open-loop workload checks. In C3 the generator alone used 2.88 CPU seconds over three seconds at 4,000 requests per second in the I/O profile. The measurements do not identify the cause of each pause.
+
 \section{Answers to the research questions}
+
+\textbf{RQ0.} The largest throughput difference occurred when four adapters could run only four blocking calls while virtual threads ran 64. At matched concurrency the two Java paths differed by at most 4.5\% in six blocks. In the separate 32-client comparison, all five tuned paths used nearly all available clients at 64 slots. Similar rates still came with different costs. For synchronous calls, the median peak fell from 38 platform threads in the Java pool to 15 with virtual threads, while median peak resident memory rose from 62.3 to 76.7~MiB. Measuring time before task start and at service admission showed where waiting moved as the pool grew.
 
 \textbf{RQ1.} In the direct I/O scenarios the observed peaks matched
 the first applicable limit. Eight clients used eight slots below capacity,
@@ -821,3 +849,5 @@ separate audit the median reported and timely success shares were
 of 80 or 1,280 in the small-pool scenario and about 93\% of 160 at eight
 permits. In the asynchronous control the platform path reached 85.5\%
 of 700 and the other paths reached 83.8--87.2\% of 3,200.
+
+\textbf{RQ6.} The generator could not sustain comparable demand across the tested configurations. The open-loop data support a diagnosis of delivery failures. They do not support a comparison of sustainable arrival rates or timely throughput.

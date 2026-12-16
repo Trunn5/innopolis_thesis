@@ -1,7 +1,7 @@
 \chapter{Conclusion}
 \label{chap:conclusion}
 
-This thesis compared five implementations of the same JVM backend request using
+The main study compared five implementations of the same JVM backend request using
 platform threads, virtual threads, Scala \texttt{Future}, ZIO fibers, and
 Kotlin coroutines. The benchmark used a shared CPU task within each series, a controlled
 in-process service, a fixed population of closed-loop clients, and a separate fan-out timeout matrix.
@@ -54,7 +54,9 @@ for more than half of attempts at the median. Fewer than one in ten
 attempts succeeded before that deadline at the median for any adapter.
 Among reported successes pooled across five runs, only 10.3\% for Scala and 19.2\% for Kotlin met the cutoff. Compare client libraries with a common clock and an explicit denominator.
 
-The study meets its objective for the tested configurations. Its empirical
+The open-loop pilot exposed a limit of the measurement system. Only 9 of 72 runs in the first scheduled workload grid delivered traffic within tolerance. The 171 pilot runs remain separate from the 827 main runs. A team estimating capacity for independently arriving orders must first verify that the planned traffic actually reaches admission.
+
+The main empirical
 contribution is to distinguish three explanations for a throughput limit
 using the same request across five adapters, then challenge the apparent
 Java advantage by changing only the worker budget. Peak occupancy alone cannot locate a bottleneck. We compared it with the
@@ -64,7 +66,7 @@ waits supported the diagnosis of a dependency bottleneck. The shared harness
 and validation scripts allow others to repeat these checks.
 
 The conclusions remain intentionally limited. The study does not claim
-open-loop overload behavior, offered-rate goodput, CPU or heap superiority,
+a sustainable open-loop rate, CPU or heap superiority,
 controlled child-failure behavior, or post-quiescence cancellation release.
 It uses one host, one JDK, and an in-process stub. The original manifests identify a modified working tree. Their later
 source archive cannot establish the exact source state at measurement
