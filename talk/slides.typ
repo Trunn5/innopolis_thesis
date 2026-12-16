@@ -65,7 +65,7 @@
     [#emph[Database] \ #note[Looks up the order]],
   )
   #v(48pt)
-  #align(center)[#point[Would more workers help?]]
+  #align(center)[#point[Can a worker start your request while another waits?]]
 ]
 
 #slide[
@@ -73,25 +73,25 @@
 
   #v(12pt)
   #grid(columns:(1fr,1fr),gutter:36pt, align:center,
-    [#emph[Worker queue]], [#emph[Connection queue]],
-    ..( [#v(20pt) #dots(4,4,color:orange) \ #note[4/4 workers busy]],
+    [#emph[You wait for a worker]], [#emph[You wait for a connection]],
+    ..( [#v(20pt) #dots(4,4,color:orange) \ #note[4/4 workers waiting for replies]],
         [#v(20pt) #dots(12,9) \ #note[9/12 workers busy]],
         [#v(22pt) #dots(8,4) \ #note[4/8 connections busy]],
         [#v(22pt) #dots(8,8,color:orange) \ #note[8/8 connections busy]] ),
   )
   #v(27pt)
-  #align(center)[#note[Example with two different bottlenecks]]
+  #align(center)[#note[A full connection pool can coexist with spare database capacity.]]
 ]
 
 #slide[
-  == When does a different model help?
+  == When does freeing a worker help?
 
   #v(28pt)
-  #emph[Research hypothesis]
+  #emph[One service slot admits one call at a time.]
   #v(8pt)
   #grid(columns:(1fr,1fr),gutter:45pt,
-    [#point[Worker-limited scenario] #parbreak() Freeing workers increases throughput when the service has spare capacity.],
-    [#point[Service-limited scenario] #parbreak() Throughput becomes similar across models when the service is saturated.])
+    [#point[Worker-limited scenario] #parbreak() With queued clients and spare slots, freeing workers lets more calls start. Throughput should rise.],
+    [#point[Service-limited scenario] #parbreak() If all slots stay busy for similar times per call, throughput should be similar.])
 ]
 
 #slide[
@@ -106,7 +106,7 @@
   #align(center)[#text(size:30pt,fill:accent)[↓]]
   #align(center)[#point[Shared measurements]]
   #v(9pt)
-  #align(center)[Throughput and p99 latency \ Active calls and slot wait time]
+  #align(center)[Throughput and p99 latency of successful requests \ Active calls and slot wait time]
 ]
 
 #slide[
@@ -117,7 +117,7 @@
   #table(columns:(1fr,1fr,1.15fr),inset:10pt, stroke:(bottom:0.6pt+faint),
     fill:(_,y)=>if y==0 {soft},
     [*JVM model*],[*Direct call*],[*Asynchronous call*],
-    [Platform threads],[Worker waits],[Worker waits],
+    [Platform threads],[Worker waits],[Blocks by design],
     [Virtual threads],[Virtual thread waits],[Virtual thread waits],
     [Scala Future],[Worker waits],[Callback],
     [ZIO fibers],[Worker waits],[Fiber suspends],
@@ -129,7 +129,7 @@
 #slide[
   == Two scenarios, two bottlenecks
 
-  64 clients, 50 ms per call, blocking mode
+  64 clients, 50 ms per call, direct blocking calls
   #v(25pt)
   #let count(n,label,limited:false) = [
     #text(size:38pt,weight:"bold",fill:if limited {orange} else {accent})[#n] \ #note[#label]
@@ -171,15 +171,15 @@
 ]
 
 #slide[
-  == A larger Java pool closes the gap
+  == How much does pool size explain?
 
   #note[Six blocks with 64 clients and 128 slots]
   #v(5pt)
-  #bars(("4 workers","64 workers","Virtual threads"),java("throughput_rps"),1200,java("avg_platform_threads").map(x=>int(x)),[Threads\*],hi:(1,2),digits:0)
+  #bars(("4 workers","64 workers","Virtual threads"),java("throughput_rps"),1200,java("p99_ms").map(x=>calc.round(x,digits:1)),[p99 (ms)],hi:(1,2),digits:0)
   #v(10pt)
-  #point[The largest paired gap at 64 calls was 4.5%.]
+  #point[64 workers vs. virtual threads · paired rates within 4.5%]
   #v(2pt)
-  #note[\* JVM-wide platform threads. Six longer pairs differed by under 0.6% in the interior window.]
+  #note[Separate 8-slot test · all five implementations ≈149 req/s, p99 ≈0.44 s.]
 ]
 
 #slide[
@@ -217,7 +217,7 @@
   #v(8pt)
   #set text(size:18pt)
   #table(columns:(1.3fr,1fr,1fr,1fr,1fr),align:(left,right,right,right,right),
-    inset:7pt,stroke:(bottom:0.6pt+faint),
+    inset:5pt,stroke:(bottom:0.6pt+faint),
     fill:(_,y)=>if y==0 {soft},
     [*Client API*],table.cell(colspan:2,align:center)[*Blocking*],table.cell(colspan:2,align:center)[*Asynchronous*],
     [Implementation],[req/s],[p99 (ms)],[req/s],[p99 (ms)],
@@ -226,11 +226,14 @@
         emph(rounded(value(m,a,64,"rps"))),str(calc.round(value(m,a,64,"p99_ms"),digits:1))
       )).flatten())
     }).flatten())
-  #v(9pt)
-  #emph[Java throughput with 32 vs. 8 blocking workers]
+  #v(2pt)
+  #emph[Java with 32 vs. 8 workers · median of five paired rate ratios]
   #v(3pt)
   #grid(columns:(1fr,1fr),
-    point[64 slots: #tuning(64)],point[4 slots: #tuning(4)])
+    [ #point[64 slots: #tuning(64)] #note[(3.922–4.027)] ],[ #point[4 slots: #tuning(4)] #note[(0.908–1.148)] ])
+  #v(1pt)
+  #note[4 slots, 8 → 32 workers. Median mean dispatch delay 151 → 0.06 ms, slot wait 26 → 183 ms.]
+
 ]
 
 #slide[
@@ -274,9 +277,9 @@
 ]
 
 #slide[
-  == Did successful requests meet the deadline?
+  == How often did requests succeed on time?
 
-  #note[20 ms calls, 23 ms budget. Median share of all requests in five runs.]
+  #note[Four parallel 20 ms calls. Only two adapters reported over 50% success at the median. Each column uses all requests and shows its own five-run median.]
   #v(20pt)
   #let audits = csv("/output/panel/deadline-summary.csv",row-type:dictionary)
   #let share(m,k) = {
@@ -284,27 +287,34 @@
     str(calc.round(v,digits:2))+"%"
   }
   #grid(columns:(1fr,1fr,1fr),align:(left,right,right),row-gutter:18pt,
-    [],emph[Reported success],emph[On time],
+    [],emph[Adapter success],emph[Success < 23 ms],
     ..(2,4).map(i=>(
       names.at(i),point(share(models.at(i),"success_pct")),
       text(size:24pt,weight:"bold",fill:orange,share(models.at(i),"timely_pct"))
     )).flatten())
-  #v(32pt)
+  #v(12pt)
+  #emph[Among adapter successes pooled across five runs]
+  #linebreak()
+  #note[Client time below 23 ms · Scala 170/1,653 (10.3%) · Kotlin 375/1,958 (19.2%)]
+  #v(10pt)
   #note[In a separate 15 ms test, all 25 runs recorded a cancellation attempt. We did not measure when the child calls released their slots.]
 ]
 
 #slide[
   == Where should we limit concurrency?
 
-  #align(center)[#emph[Which resource fills first?]]
-  #align(center)[#block(width:360pt,height:42pt)[
-    #place(top+center,line(length:18pt,angle:90deg,stroke:2pt+accent))
-    #place(top+left,dy:18pt,line(length:360pt,stroke:2pt+accent))
-    #for x in (0pt,360pt) { place(top+left,dx:x,dy:18pt,line(length:24pt,angle:90deg,stroke:2pt+accent)) }
-  ]]
-  #grid(columns:(1fr,1fr),gutter:32pt,align:center,
-    [#point[Worker pool] #parbreak() Test a larger pool or a different waiting strategy.],
-    [#point[Database connections] #parbreak() Limit calls and measure waiting time.])
-  #v(24pt)
-  #align(center)[#emph[Measure queue time before the call and after it returns.]]
+  #note[Java platform threads · 64 clients · 50 ms calls · five-run medians]
+  #v(6pt)
+  // Medians from output/panel/sensitivity/runs.csv in the reproduction archive.
+  #table(columns:(1fr,1fr,1fr),align:(left,right,right),inset:8pt,
+    stroke:(bottom:0.6pt+faint),fill:(_,y)=>if y==0 {soft},
+    [*Requests/s*],[*8 slots*],[*128 slots*],
+    [8 workers],[148.07],[147.52],
+    [64 workers],[147.53],emph([1173.89]))
+  #v(12pt)
+  #emph[If both limits bind, vary each alone and then both together.]
+  #v(10pt)
+  #grid(columns:(1fr,1fr),gutter:28pt,
+    [#emph[Worker queue] #linebreak() #note[Test a larger pool or a different way to wait.]],
+    [#emph[Connection queue] #linebreak() #note[Test a call limit. Check p99 and timely success under comparable traffic.]])
 ]

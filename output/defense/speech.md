@@ -2,29 +2,29 @@
 
 ## 1. Opening · 0:00–0:15
 
-Good afternoon. I’m Dmitrii Prosvirkin. My bachelor’s thesis asks when changing how a backend handles simultaneous requests actually helps its users.
+Good afternoon. I’m Dmitrii Prosvirkin. My bachelor’s thesis asks when a JVM service benefits from changing how requests wait.
 
 ## 2. Why does an order page load slowly? · 0:15–0:45
 
-Imagine you are waiting for a parcel. You open the store’s website to check the delivery date. The application asks the database for your order, and you wait several seconds for the page to load. Other customers keep clicking. Should the team let more requests run at once?
+You open an order page to check a delivery date. Other orders are waiting for database replies. A blocking call can keep a worker busy. Suspending the task could free that worker for you. Would that help?
 
 ## 3. Where does the request wait? · 0:45–1:25
 
-Each filled circle represents a busy resource. On the left, all four application workers are waiting for database replies. Four connections are still free. Your request needs a worker before it can use one, so another worker could help immediately.
+On the left, all four workers are waiting for replies. Four connections are free. Your request is queued for a worker. You could use a spare connection if a worker became available.
 
-On the right, a worker has already started your request. Eight other requests hold all eight connections. Adding another worker would leave you waiting in the same queue. Both situations look identical to a customer.
+On the right, your worker has started, but eight other requests hold all eight connections. More workers cannot create a connection. The database itself may still have spare capacity.
 
-## 4. When does a different model help? · 1:25–2:05
+## 4. When does freeing a worker help? · 1:25–2:05
 
-This distinction matters during a migration to Java virtual threads. A worker pool may have protected a database by limiting how many queries reached it. Removing that protection can increase delays.
+Should we change the concurrency model or resize the pool? A migration can change both how requests wait and how many calls reach the service. I wanted to separate those effects.
 
-In the studies I reviewed, I found no comparison of all five models with separate controls for both limits. I expected freeing workers to help when the service had spare capacity. Once all slots stayed busy, I expected similar throughput across models.
+Each service slot can handle one call at a time. With enough clients, freeing workers should put idle slots to use. With every slot busy for similar times per call, I expected similar rates. I checked tail latency separately because the same rate can hide longer waits.
 
 ## 5. My benchmark for five JVM models · 2:05–2:45
 
 I built a benchmark on the Java Virtual Machine. The store is an illustration. The experiment uses a simulated service inside the same process, so I can control its delay and how many calls it accepts at once.
 
-Each active call takes one slot. I measured slot use and waiting time alongside completed requests per second and p99 latency. Within each run, about 99 percent of successful requests finished within that time.
+I measured slot use and waiting time alongside completed requests per second and p99 latency. Within each run, about 99 percent of successful requests finished within that time.
 
 ## 6. How the original adapters wait · 2:45–3:20
 
@@ -36,19 +36,19 @@ These are deliberately constrained implementations. I will also show what happen
 
 There are 64 clients. Each waits for its response before sending another request. A call takes about fifty milliseconds once it gets a slot.
 
-The orange numbers show the predicted limits. Both settings change between rows. I later varied pool size at each service limit. I used one second of warm-up, two seconds for submissions and time to finish outstanding requests.
+The orange numbers show the predicted limits. Both settings change between rows. I later varied pool size at each service limit. I let outstanding requests finish after submissions ended.
 
 ## 8. Four workers limit throughput · 3:55–4:30
 
 With four blocking workers, I predicted about eighty requests per second. The four short bars are close to seventy-four. Virtual threads reached 64 active calls and about 1,182 requests per second.
 
-That looks like a sixteenfold advantage. But one path could use sixteen times as many slots. Could we get similar throughput just by changing a setting?
+That looks like a sixteenfold advantage. But one path could use sixteen times as many slots. Scala and platform threads had similar rates but very different p99. In follow-up tests, even changing how Scala scheduled a callback affected the tail. Could tuning alone close the throughput gap?
 
-## 9. A larger Java pool closes the gap · 4:30–5:10
+## 9. How much does pool size explain? · 4:30–5:10
 
-I tested all six orders of these three configurations. The large pool and virtual threads both reached 64 active calls. Their largest paired throughput difference was four and a half percent. The JVM used about 85 platform threads for the large pool and 22 for virtual threads.
+In six blocks I tested all orders of these Java configurations. With 64 workers, median p99 fell from 920 to 58 milliseconds. The largest paired throughput gap against virtual threads was four and a half percent. Median platform thread counts were 85 versus 22.
 
-With just eight service slots, all five original implementations handled about 149 requests per second. A larger pool could move the queue without making the page faster.
+In the separate eight-slot scenario all five implementations reached about 149 requests per second with similar p99.
 
 ## 10. How should each implementation wait? · 5:10–6:00
 
@@ -60,9 +60,9 @@ I tested both interfaces at two service limits, in five randomized blocks. Each 
 
 ## 11. What remains after tuning? · 6:00–6:45
 
-With 64 slots, the five tuned implementations reached 32 active calls. Within each API, median paired rates were close to the Java reference. That does not establish equivalence.
+With spare slots on the tuned paths, over 31 of 32 clients were inside the service on average. Similar rates tell us little about scheduler costs.
 
-The bottom row tests the prediction. I increased the blocking Java pool from eight to 32. I predicted more than twice the throughput with spare slots and a change within ten percent at four slots. The measured ratios were 3.99 and 0.99.
+Below, I increased the blocking Java pool from eight workers to 32. With spare slots throughput nearly quadrupled and median p99 fell from 117 to 30 milliseconds. At four slots p99 went from 222 to 228. Tasks started sooner, but average waiting for a slot rose from 26 to 183 milliseconds at the median. Four of five rate ratios fell within ten percent of one.
 
 ## 12. How many platform threads did each use? · 6:45–7:25
 
@@ -76,16 +76,18 @@ At four slots, dividing the separate median rates suggests Kotlin was twelve per
 
 The median paired ratio was almost exactly one. I cannot explain why the actual delay shifted. I kept all runs, including the unusual pair.
 
-## 14. Did successful requests meet the deadline? · 8:10–8:45
+## 14. How often did requests succeed on time? · 8:10–8:45
 
-A successful response can still arrive too late. In a separate test, I gave each request twenty-three milliseconds. Scala and Kotlin reported over half as successful. When I checked elapsed time, the median share of timely successes per run was below ten percent for both adapters.
+The 23 milliseconds start when the parent request begins. All four calls must return a result for success. The client can observe that result late, so I checked elapsed time too. The columns show separate medians across five runs. Pooling only reported successes, about ten percent for Scala and nineteen percent for Kotlin arrived on time.
 
-In the earlier timeout test I observed cancellation attempts. I could not tell when the child calls actually released their slots.
+With a shorter budget I saw cancellation attempts. I could not tell when the slots became free.
 
 ## 15. Where should we limit concurrency? · 8:45–9:30
 
-Back at the store, I would measure worker activity, connection use and time spent in each queue. If workers fill first, compare tuning the pool with changing how requests wait. If connections fill first, limit concurrent calls and check how long customers wait.
+Back at the store, measure both queues. If workers fill first, compare resizing the pool with changing how requests wait. If connections fill first, test a limit on concurrent calls.
 
-The benchmark gives the team a way to test those explanations before migrating. The next step is to repeat the comparison with a real database and traffic that keeps arriving as responses slow down.
+If both limits coincide, vary each alone and then both together. From the top left, only the diagonal move substantially increased throughput.
+
+Before promising a faster page, repeat the test with a real database and comparable incoming traffic. Check both tail latency and the fraction of all requests that succeed on time.
 
 Thank you. I welcome your questions.
