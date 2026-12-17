@@ -2,7 +2,7 @@
 
 ## 1. Opening · 0:00–0:15
 
-Good afternoon. I’m Dmitrii Prosvirkin. My bachelor’s thesis asks when a JVM service benefits from changing how requests wait.
+Good afternoon. I’m Dmitrii Prosvirkin. I compared five ways to handle concurrent requests on the JVM. Where does waiting occur, and what does it cost?
 
 ## 2. Why does an order page load slowly? · 0:15–0:45
 
@@ -16,15 +16,13 @@ On the right, your worker has started, but eight other requests hold all eight c
 
 ## 4. When does freeing a worker help? · 1:25–2:05
 
-Should we change the concurrency model or resize the pool? A migration can change both how requests wait and how many calls reach the service. I wanted to separate those effects.
+A service slot lets one call run at a time. If requests queue for workers while slots are free, releasing workers should raise throughput. If all slots stay busy for similar times per call, rates should converge. I checked tail latency separately because the same rate can hide longer waits.
 
-Each service slot can handle one call at a time. With enough clients, freeing workers should put idle slots to use. With every slot busy for similar times per call, I expected similar rates. I checked tail latency separately because the same rate can hide longer waits.
+## 5. How I compared five JVM implementations · 2:05–2:45
 
-## 5. My benchmark for five JVM models · 2:05–2:45
+The store is an illustration. I used an in-process simulator to control delay and capacity. In the 827 main runs, each client waited for a response before sending the next request.
 
-I built a benchmark on the Java Virtual Machine. The store is an illustration. The experiment uses a simulated service inside the same process, so I can control its delay and how many calls it accepts at once.
-
-I measured slot use and waiting time alongside completed requests per second and p99 latency. Within each run, about 99 percent of successful requests finished within that time.
+I recorded slot use, waiting time, throughput and p99. Within a run, about 99 percent of successful requests finished within that time.
 
 ## 6. How the original adapters wait · 2:45–3:20
 
@@ -40,17 +38,17 @@ The orange numbers show the predicted limits. Both settings change between rows.
 
 ## 8. Four workers limit throughput · 3:55–4:30
 
-With four blocking workers, I predicted about eighty requests per second. The four short bars are close to seventy-four. Virtual threads reached 64 active calls and about 1,182 requests per second.
+Four blocking workers handled about 74 requests per second. Virtual threads reached 64 active calls and about 1,182 requests per second. One path could use sixteen times as many slots.
 
-That looks like a sixteenfold advantage. But one path could use sixteen times as many slots. Scala and platform threads had similar rates but very different p99. In follow-up tests, even changing how Scala scheduled a callback affected the tail. Could tuning alone close the throughput gap?
+Scala and platform threads had similar rates but different p99. In follow-up tests, even callback scheduling affected the tail. What if we just enlarged the Java pool?
 
-## 9. How much does pool size explain? · 4:30–5:10
+## 9. How much does pool size explain? · 4:30–5:05
 
 In six blocks I tested all orders of these Java configurations. With 64 workers, median p99 fell from 920 to 58 milliseconds. The largest paired throughput gap against virtual threads was four and a half percent. Median platform thread counts were 85 versus 22.
 
 In the separate eight-slot scenario all five implementations reached about 149 requests per second with similar p99.
 
-## 10. How should each implementation wait? · 5:10–6:00
+## 10. How should each implementation wait? · 5:05–5:50
 
 What if each team can use its usual tools? I ran a second experiment with 32 clients. With a blocking client, Scala gets dedicated workers. ZIO and Kotlin move blocking calls to their I/O pools.
 
@@ -58,36 +56,40 @@ For an asynchronous client I built a timer-based simulator. One timer manages pe
 
 I tested both interfaces at two service limits, in five randomized blocks. Each configuration ran in a fresh JVM.
 
-## 11. What remains after tuning? · 6:00–6:45
+## 11. What remains after tuning? · 5:50–6:35
 
 With spare slots on the tuned paths, over 31 of 32 clients were inside the service on average. Similar rates tell us little about scheduler costs.
 
 Below, I increased the blocking Java pool from eight workers to 32. With spare slots throughput nearly quadrupled and median p99 fell from 117 to 30 milliseconds. At four slots p99 went from 222 to 228. Tasks started sooner, but average waiting for a slot rose from 26 to 183 milliseconds at the median. Four of five rate ratios fell within ten percent of one.
 
-## 12. How many platform threads did each use? · 6:45–7:25
+## 12. How many platform threads did each use? · 6:35–7:10
 
 Look at the first two rows on the left. With a blocking client, the Java pool peaked at 38 platform threads and the virtual implementation at 15, using median peaks. But peak resident memory went up from 62 to 77 mebibytes. CPU time per completion was close.
 
 Memory includes startup. These are whole processes, including the simulator. Counting threads alone would have given the wrong answer about memory.
 
-## 13. Was Kotlin 12% faster than Java? · 7:25–8:10
+## 13. Was Kotlin 12% faster than Java? · 7:10–7:45
 
-At four slots, dividing the separate median rates suggests Kotlin was twelve percent faster. Now look at the five paired comparisons. Only the second had a large gap. Both clients kept the slots busy, but each Kotlin call held a slot for about three milliseconds less on average.
+At four slots, dividing separate median rates suggests Kotlin was twelve percent faster. But only the second pair shows a large gap. Each Kotlin call held a slot about three milliseconds less on average in that pair.
 
-The median paired ratio was almost exactly one. I cannot explain why the actual delay shifted. I kept all runs, including the unusual pair.
+I kept all runs. The median paired ratio was almost exactly one. I cannot explain why the actual delay shifted.
 
-## 14. How often did requests succeed on time? · 8:10–8:45
+## 14. How often did requests succeed on time? · 7:45–8:25
 
 The 23 milliseconds start when the parent request begins. All four calls must return a result for success. The client can observe that result late, so I checked elapsed time too. The columns show separate medians across five runs. Pooling only reported successes, about ten percent for Scala and nineteen percent for Kotlin arrived on time.
 
 With a shorter budget I saw cancellation attempts. I could not tell when the slots became free.
 
-## 15. Where should we limit concurrency? · 8:45–9:30
+## 15. Could the generator keep up with demand? · 8:25–9:05
 
-Back at the store, measure both queues. If workers fill first, compare resizing the pool with changing how requests wait. If connections fill first, test a limit on concurrent calls.
+Real orders can keep arriving as replies slow down. I tested a separate generator that scheduled requests independently. This was part of a 171-run pilot.
 
-If both limits coincide, vary each alone and then both together. From the top left, only the diagonal move substantially increased throughput.
+Each square represents one run in the first open-loop comparison. Only nine passed the timing checks. Even at 400 requests per second, the generator sometimes missed scheduled requests. Those orders never reached the application. We cannot use these runs to rank the implementations under overload.
 
-Before promising a faster page, repeat the test with a real database and comparable incoming traffic. Check both tail latency and the fraction of all requests that succeed on time.
+## 16. Where should we limit concurrency? · 9:05–9:35
+
+Back to the closed-loop test. Starting from eight workers and eight slots, only raising both limits substantially increased throughput.
+
+Compare implementations at similar concurrency, check tail latency and resource costs, and verify that the intended traffic reaches the application before drawing conclusions about overload.
 
 Thank you. I welcome your questions.

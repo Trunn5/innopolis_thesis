@@ -3,6 +3,7 @@
 .idea/
 *.iml
 .vscode/
+.cursor/
 
 # Java / Kotlin
 *.class
@@ -27,6 +28,8 @@ results/
 AGENTS.md
 .local/
 testing/
+INDEPENDENT_REVIEW.md
+REVIEW.md
 
 # LaTeX build artifacts
 text/latex/thesis/thesis.aux
@@ -45,3 +48,6 @@ text/latex/thesis/annotation.aux
 text/latex/thesis/annotation.out
 text/latex/thesis/annotation.pdf
 text/latex/thesis/innopolis-latex.zip
+
+tmp/
+output/

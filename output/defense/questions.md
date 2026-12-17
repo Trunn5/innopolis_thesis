@@ -1,6 +1,6 @@
 # Mock defence · First round
 
-These rehearsal questions draw on earlier mock defences. Slide numbers and answers reflect the extended experiments. All rates refer to closed-loop clients.
+These rehearsal questions draw on earlier mock defences. Slide numbers and answers reflect the extended experiments. The 827 main runs use closed-loop clients. The 171-run scaling pilot is reported separately.
 
 ## 1. A capacity bound already predicts the throughput ordering on slide 8. What did your experiment establish that a practitioner could not have inferred from that bound and the Java 21 guidance alone?
 
@@ -48,7 +48,7 @@ I did not test competing admission policies. The eight-slot run shows that the q
 
 With one 50 millisecond call per request, eight slots still give an ideal long-run ceiling of 160 calls per second. Starting empty, 12,000 arrivals in a minute exceed the ideal 9,600 completions by at least 2,400. With unlimited buffering and no losses that is unfinished work at the cutoff. With admission limits it may include rejections or expirations. I would not carry over the 435 millisecond p99 or assume exactly 149 completions per second. I would timestamp scheduled arrivals independently of responses and track queue length, deadline goodput, rejections, timeouts and drain.
 
-*This is a hypothetical calculation. No open-loop run is in the dataset.*
+*This is a hypothetical calculation. The separate open-loop pilot used 64 slots and did not test this eight-slot case.*
 
 # Mock defence · General committee round
 
@@ -91,3 +91,11 @@ No. They set JVM parameters. They do not reserve CPU time or cap total resident 
 ## 17. How did you decide when two results were close?
 
 For each cap and contract I compared each implementation with the Java reference in the same execution block. I set descriptive bands of ten percent for rate and twenty percent for p99 before the measured series. The median of five paired ratios is the decision statistic. I also inspect each pair and the inner window. This does not establish statistical equivalence.
+
+## Why did only nine runs pass on slide 15?
+
+Each square represents a JVM run. The generator failed the check if more than 0.1% of scheduled requests were missed or inserted late, or if p99 wake-up delay exceeded one arrival interval. These are delivery checks. A request that reached admission could still be rejected. We timed successful responses from scheduled arrival and included all scheduled positions in the denominator for timely success.
+
+## How do the 72 runs on slide 15 relate to the 171 pilot runs?
+
+The first build had 68 closed-loop runs, 72 scheduled workload runs, twelve sensitivity checks and a zero-delay probe. Two later builds added nine checks each. In the second build the probe passed at 8,000 arrivals per second. Under mixed load at 1,600 arrivals per second the same build missed 3,029 of 4,800 positions. I would isolate the generator and verify delivery under load before comparing sustainable arrival rates.

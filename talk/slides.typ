@@ -95,18 +95,18 @@
 ]
 
 #slide[
-  == My benchmark for five JVM models
+  == How I compared five JVM implementations
 
   #v(18pt)
   #text(size:19pt,grid(columns:(1fr,auto,1.2fr,auto,1fr),row-gutter:6pt,
     align:(_,y)=>if y==0 {center+horizon} else {center+top},
-    emph[Closed-loop clients],arrow,emph[JVM concurrency model],arrow,emph[Simulated service],
+    emph[Clients],arrow,emph[JVM implementation],arrow,emph[External service],
     note[Fixed concurrency],[],note[Same workload],[],note[Configurable delay \ and capacity]))
   #v(15pt)
   #align(center)[#text(size:30pt,fill:accent)[↓]]
-  #align(center)[#point[Shared measurements]]
+  #align(center)[#point[827 closed-loop runs with different configurations]]
   #v(9pt)
-  #align(center)[Throughput and p99 latency of successful requests \ Active calls and slot wait time]
+  #align(center)[Measures: \ throughput, p99 latency of successful requests \ active calls, slot wait time]
 ]
 
 #slide[
@@ -138,7 +138,7 @@
   #v(24pt)
   #flow(emph[Limited service],count(64,[workers]),count(8,[slots],limited:true))
   #v(23pt)
-  #note[Virtual threads bypass the pool. Five runs, 1 s warm-up, 2 s for submissions.]
+  #note[Virtual threads bypass the pool. Five runs, 1s warm-up, 2s for submissions.]
 ]
 
 // Keep both the main series and the independent Java control tied to their own CSV.
@@ -185,7 +185,7 @@
 #slide[
   == How should each implementation wait?
 
-  #note[32 clients, 20 ms nominal delay, 64 or 4 slots. Five randomized blocks.]
+  #note[32 clients, 20ms delay, 64 or 4 slots]
   #v(10pt)
   #set text(size:18pt)
   #table(columns:(1fr,1.42fr,1.42fr),inset:8pt,stroke:(bottom:0.6pt+faint),
@@ -197,7 +197,7 @@
     [ZIO fibers],[attemptBlocking],[fromCompletionStage],
     [Kotlin coroutines],[Dispatchers.IO],[Suspend with await])
   #v(12pt)
-  #note[One timer handles all pending async calls. Two threads publish results.]
+  #note[]
 ]
 
 #let paired = csv("/benchmark/evidence/paired/summary.csv",row-type:dictionary)
@@ -239,7 +239,7 @@
 #slide[
   == How many platform threads did each use?
 
-  #note[Median JVM-wide peaks with 32 clients and 64 slots]
+  #note[Median peaks - 32 clients - 64 slots]
   #v(12pt)
   #grid(columns:(148pt,1fr,44pt,18pt,1fr,44pt),align:(left,left,right,left,left,right),
     column-gutter:8pt,row-gutter:14pt,
@@ -252,7 +252,7 @@
       (names.at(i),bars.at(0),bars.at(1),[],bars.at(2),bars.at(3))
     }).flatten())
   #v(14pt)
-  #note[Peak RSS for blocking Java calls rose from 62 MiB (pool) to 77 MiB (virtual).]
+  #note[61% fewer platform threads, but 24% higher peak RSS (62 -> 77 MiB)]
 ]
 
 #slide[
@@ -277,9 +277,9 @@
 ]
 
 #slide[
-  == How often did requests succeed on time?
+  == How often did requests succeed for client on time?
 
-  #note[Four parallel 20 ms calls. Only two adapters reported over 50% success at the median. Each column uses all requests and shows its own five-run median.]
+  #note[4 parallel calls × 20 ms · 23 ms deadline · 5 runs]
   #v(20pt)
   #let audits = csv("/output/panel/deadline-summary.csv",row-type:dictionary)
   #let share(m,k) = {
@@ -301,9 +301,29 @@
 ]
 
 #slide[
+  == Could the generator keep up with demand?
+
+  #note[Open-loop pilot · The planned arrival times were independent of replies.]
+  #v(17pt)
+  #let checks = (("400", 6), ("1,600", 1), ("4,000", 2))
+  #grid(columns:(150pt,1fr,100pt), align:(left,center,right), row-gutter:14pt,
+    note[Planned req/s], note[One square per run], note[Passed],
+    ..checks.map(((rate, passed))=>(
+      emph(rate),
+      grid(columns:24, column-gutter:4pt,
+        ..range(24).map(i=>square(size:14pt,fill:if i < passed {teal} else {rgb("#dce3eb")}))),
+      emph(str(passed)+" / 24")
+    )).flatten())
+  #v(20pt)
+  #point[Only 9 of 72 runs passed the arrival timing checks.]
+  #v(6pt)
+  #note[The generator missed requests before admission. These runs cannot establish which implementation handles more incoming traffic.]
+]
+
+#slide[
   == Where should we limit concurrency?
 
-  #note[Java platform threads · 64 clients · 50 ms calls · five-run medians]
+  #note[Closed-loop Java pool · 64 clients · 50 ms calls · five-run medians]
   #v(6pt)
   // Medians from output/panel/sensitivity/runs.csv in the reproduction archive.
   #table(columns:(1fr,1fr,1fr),align:(left,right,right),inset:8pt,
@@ -311,10 +331,34 @@
     [*Requests/s*],[*8 slots*],[*128 slots*],
     [8 workers],[148.07],[147.52],
     [64 workers],[147.53],emph([1173.89]))
-  #v(12pt)
-  #emph[If both limits bind, vary each alone and then both together.]
-  #v(10pt)
-  #grid(columns:(1fr,1fr),gutter:28pt,
-    [#emph[Worker queue] #linebreak() #note[Test a larger pool or a different way to wait.]],
-    [#emph[Connection queue] #linebreak() #note[Test a call limit. Check p99 and timely success under comparable traffic.]])
+  #v(1pt)
+  #emph[7.9× higher throughput only when both limits increased]
+  #v(1pt)
+  #grid(
+    columns: (1fr, 1fr, 1fr, 1fr),
+    gutter: 10pt,
+    [
+      #text(size: 16pt, weight: "bold")[Worker saturation]
+      #linebreak()
+      #text(size: 12pt)[Increase the thread pool or switch
+        to virtual threads or asynchronous I/O.]
+    ],
+    [
+      #text(size: 16pt, weight: "bold")[Connection saturation]
+      #linebreak()
+      #text(size: 12pt)[Optimize downstream calls or
+        safely increase connection capacity.]
+    ],
+    [
+      #text(size: 16pt, weight: "bold")[Both saturated]
+      #linebreak()
+      #text(size: 12pt)[Tune both limits together.]
+    ],
+    [
+      #text(size: 16pt, weight: "bold")[Validate changes]
+      #linebreak()
+      #text(size: 12pt)[Measure throughput, p99 latency,
+        memory and deadline success at equal load.]
+    ],
+  )
 ]

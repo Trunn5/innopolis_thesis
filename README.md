@@ -1,5 +1,6 @@
 [Bachelor’s thesis (PDF)](text/latex/thesis/thesis.pdf)
 
+- [Defense slides (PDF)](talk/build/slides.pdf)
 - [Thesis Description](text/Thesis%20PreDescription.md)
 - [Research Proposal](text/Research%20Proposal.md)
 - [Introduction and Literature Review](text/Introduction%20and%20Literature%20Review.md)
