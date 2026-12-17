@@ -8,7 +8,7 @@ timeout reaches parallel child calls. This thesis presents a reproducible
 closed-loop benchmark of five implementations using a bounded platform-thread pool, Java
 virtual threads, Scala \texttt{Future}, ZIO fibers, and Kotlin coroutines.
 
-The benchmark uses a controlled in-process service. The study includes
+The benchmark uses a controlled in-process service. The main comparison covers
 827 measured JVM runs, including 110 randomized runs that compare
 implementations separately for synchronous and asynchronous clients.
 It varies worker count, client population, service capacity, delay,
@@ -39,6 +39,8 @@ achieved similar median paired rates, despite different process costs.
 For synchronous calls with spare capacity, virtual threads used fewer
 platform threads than the tuned pool but had higher peak resident memory.
 These closed-loop tests ran on one host. With over 31 of 32 clients in the service on average at 64 slots after tuning, similar rates reveal little about scheduling costs on workloads with shorter waits.
+
+A separate 171-run pilot tested the measurement system under two load regimes. Only 9 of 72 runs in the first open-loop comparison met the arrival timing criteria. The generator missed scheduled requests under load, so the pilot cannot establish which implementation sustains the highest arrival rate.
 
 \noindent\textbf{Keywords:} JVM, concurrency, virtual threads, Scala Future,
 ZIO, Kotlin coroutines, tail latency, cancellation, benchmark reproducibility.
